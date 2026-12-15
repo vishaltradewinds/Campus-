@@ -11,7 +11,7 @@ const privilegeRows=()=>identityRoles.map(purpose=>({
  can_login:true,inherits:true,superuser:false,bypass_rls:false,can_create_role:false,can_create_db:false,replication:false,
  grant_can_login:false,grant_elevated:false,grant_parent_memberships:0,has_membership_admin_option:false,
  inherits_expected_grant:true,total_direct_memberships:1,owner_member:false,table_owner:false,
- dangerous_table_privilege:false,function_only_record_access:false,identity_direct_table_access:false,
+ dangerous_table_privilege:false,dangerous_column_privilege:false,unexpected_app_role_count:0,function_only_record_access:false,identity_direct_table_access:false,
  offline_operator_access:false,expected_function_access:true,forced_rls:true,direct_role_memberships:[runtimeGrantRoles[purpose]]
 }));
 const baseFixture=()=>({candidateSha:'b'.repeat(40),source:{engine:'firestore',projectId:'quadratic-button-s8gvj',databaseId:'ai-studio-nexustalentcampu-045f276b-0185-4999-9fd0-a789c15aa363',complete:true,collections:Object.fromEntries(required.map(k=>[k,manifest()])),authIdentityManifest:manifest()},destination:{engine:'postgresql',provider:'neon',pgVersion:16,projectId:'rough-butterfly-67822299',branchId:'br-rapid-brook-b3bqvuxx',databaseId:'nexustalent',complete:true,collections:Object.fromEntries(required.map(k=>[k,manifest()])),authIdentityManifest:manifest()},subcollectionsIncluded:true,sourceWritesFrozen:true,destinationPublicWritesDisabled:true,authProviderAndRoleValidation:true,reconciliationCompleted:true,reconciliationBlockers:0,rulesAndIndexesVerified:true,runtimeIdentityVerified:true,negativeAccessTestsPassed:true,backupAndRollbackVerified:true,ownerAuthorized:true,migrationsVerifiedThrough:20,runtimeRoles:Object.fromEntries(identityRoles.map((r,i)=>[r,{leastPrivilegeVerified:true,negativeTestsPassed:true,evidenceDigest:digest,roleFingerprint:(i+1).toString(16).padStart(64,'0')} ])),liveRoleInventory:{projectId:'rough-butterfly-67822299',branchId:'br-rapid-brook-b3bqvuxx',databaseName:'nexustalent',inventorySource:'neon-role-api',inventoryComplete:true,roles:[{name:'nexustalent_owner',authentication_method:'password'},...releaseSchemaRoleCatalog.map(name=>({name,authentication_method:'no_login'})),...Object.values(runtimeLogins).map(name=>({name,authentication_method:'password'}))]},roleProvisioning:{method:'reviewed-postgresql-sql',defaultNeonAdministratorRolesExcluded:true},sqlGrantAndRlsAuditVerified:true,sqlPrivilegeRows:privilegeRows(),adminAuthentication:{candidateSha:'b'.repeat(40),proofMode:'verified-webauthn-ceremony',syntheticProofUsed:false,ownerCredentialUsed:false,accountAuthorityVerified:true,sessionRevocationVerified:true},registrationDirectoryAcceptance:{candidateSha:'b'.repeat(40),pageSize:100,multiPageVerified:true,privateFieldsExcluded:true,registrationVerified:true},noOwnerCredentialInRuntime:true,targetTlsVerified:true,runtimeConnectionBudgetVerified:true,rateLimitAndCapacityVerified:true,standaloneBrowserBuildVerified:true,sharedApiAcceptancePassed:true,identityReenrollmentVerified:true,adminAccessVerified:true,accountRecoveryVerified:true,sourceIdentityInventoryVerified:true,sourceDataDispositionApproved:true,noPaidUpgrade:true,hostingQuotaVerified:true,databaseQuotaVerified:true,evidence:Object.fromEntries(['schemaDigest','migrationHistoryDigest','sqlGrantAuditDigest','roleProvisioningDigest','sourceInventoryDigest','destinationInventoryDigest','identityReconciliationDigest','costBoundaryDigest','reviewDigest','rollbackDigest','cutoverPlanDigest','adminAuthenticationDigest','adminRevocationDigest','registrationDirectoryDigest'].map(k=>[k,digest]))});
@@ -123,5 +123,20 @@ test('live HTTPS ingress evidence must bind canonical service, exact SHA and rea
 test('ordinary account recovery cannot substitute password change or synthetic recovery for independent dual control',()=>{
  for(const change of [x=>delete x.ordinaryAccountRecovery,x=>x.ordinaryAccountRecovery.candidateSha='c'.repeat(40),x=>x.ordinaryAccountRecovery.method='authenticated-password-change',x=>x.ordinaryAccountRecovery.disposableTestUsed=true,x=>x.ordinaryAccountRecovery.distinctAuthorizedOperatorsVerified=false,x=>x.ordinaryAccountRecovery.oneUseRequestVerified=false,x=>x.ordinaryAccountRecovery.allPriorSessionsRevoked=false,x=>x.ordinaryAccountRecovery.oldCredentialDenied=false,x=>x.ordinaryAccountRecovery.adminAndDisabledAccountDenied=false,x=>x.ordinaryAccountRecovery.runtimeExecuteDenied=false,x=>delete x.evidence.ordinaryRecoveryDigest]){
   const x=fixture();change(x);const r=checkNeonCutover(x);assert.ok(r.blockers.includes('INDEPENDENT_ORDINARY_ACCOUNT_RECOVERY_EVIDENCE_REQUIRED'));assert.equal(r.automaticCutover,false);assert.equal(r.writes,0);
+ }
+});
+
+test('production cutover requires explicit safe column and complete application role roster evidence',()=>{
+ for(const change of [
+  r=>delete r.dangerous_column_privilege,
+  r=>{r.dangerous_column_privilege=true;},
+  r=>{r.dangerous_column_privilege='false';},
+  r=>delete r.unexpected_app_role_count,
+  r=>{r.unexpected_app_role_count=1;},
+  r=>{r.unexpected_app_role_count='0';}
+ ]){
+  const x=fixture();change(x.sqlPrivilegeRows[0]);const r=checkNeonCutover(x);
+  assert.ok(r.blockers.includes('COMPLETE_PRODUCTION_SQL_PRIVILEGE_ROWS_REQUIRED'));
+  assert.equal(r.automaticCutover,false);assert.equal(r.writes,0);
  }
 });
