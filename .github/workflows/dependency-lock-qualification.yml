@@ -1,0 +1,100 @@
+name: Targeted dependency lock qualification
+on:
+  pull_request:
+    types: [synchronize]
+    paths:
+      - .github/workflows/dependency-lock-qualification.yml
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.event.pull_request.number == 39 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'cto/20261121-demand-privacy-hold'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+      - name: Generate and inspect isolated candidate
+        shell: bash
+        env:
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+          NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+          NPM_CONFIG_FETCH_RETRIES: '1'
+          NPM_CONFIG_AUDIT: 'false'
+          NPM_CONFIG_FUND: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = c1b11b86158723e42420c517270ac48ea83aed90
+          test "$(git hash-object package.json)" = 953980619d4874d20ecf895be2d96f8b3f131b42
+          test "$(git hash-object package-lock.json)" = fa6b9972ebdb37f1627ef496679680f73ccde5bf
+          mkdir -p "$RUNNER_TEMP/nt-lock-evidence" "$RUNNER_TEMP/nt-lock-work"
+          evidence="$RUNNER_TEMP/nt-lock-evidence"
+          export EVIDENCE="$evidence"
+          git rev-parse HEAD > "$evidence/source-commit.txt"
+          node --version > "$evidence/node-version.txt"
+          npm --version > "$evidence/npm-version.txt"
+          cp package.json package-lock.json "$RUNNER_TEMP/nt-lock-work/"
+          cp package-lock.json "$evidence/original-package-lock.json"
+          cd "$RUNNER_TEMP/nt-lock-work"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const p=JSON.parse(fs.readFileSync('package.json','utf8'));
+          if(p.dependencies['react-router']!=='^8.3.0'||Object.hasOwn(p.overrides,'protobufjs')||Object.hasOwn(p.overrides,'websocket-driver')) throw Error('Unexpected manifest');
+          p.dependencies['react-router']='8.5.1';
+          p.overrides.protobufjs='7.6.6';
+          p.overrides['websocket-driver']='0.8.3';
+          fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
+          JS
+          npm view react-router@8.5.1 dist engines peerDependencies --json > "$evidence/react-router-metadata.json"
+          npm view protobufjs@7.6.6 dist engines --json > "$evidence/protobufjs-metadata.json"
+          npm view websocket-driver@0.8.3 dist engines --json > "$evidence/websocket-driver-metadata.json"
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund 2>&1 | tee "$evidence/lock-generation.txt"
+          cp package.json package-lock.json "$evidence/"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const dir=process.env.EVIDENCE;
+          const read=f=>JSON.parse(fs.readFileSync(f,'utf8'));
+          const old=read(dir+'/original-package-lock.json'), next=read('package-lock.json');
+          const targets={'react-router':'8.5.1','protobufjs':'7.6.6','websocket-driver':'0.8.3'};
+          const changes=[];
+          for(const key of new Set([...Object.keys(old.packages),...Object.keys(next.packages)])){
+            if(JSON.stringify(old.packages[key])!==JSON.stringify(next.packages[key])) changes.push({path:key,before:old.packages[key]?.version??null,after:next.packages[key]?.version??null});
+          }
+          fs.writeFileSync(dir+'/graph-diff.json',JSON.stringify(changes,null,2)+'\n');
+          for(const [name,version] of Object.entries(targets)){
+            const metadata=read(dir+'/'+name+'-metadata.json');
+            const entries=Object.entries(next.packages).filter(([k])=>k==='node_modules/'+name||k.endsWith('/node_modules/'+name));
+            if(!entries.length||!/^sha512-/.test(metadata.dist?.integrity??'')) throw Error('Missing target integrity: '+name);
+            for(const [k,v] of entries) if(v.version!==version||v.integrity!==metadata.dist.integrity||v.resolved!==metadata.dist.tarball||!v.resolved.startsWith('https://registry.npmjs.org/')) throw Error('Target mismatch: '+k);
+          }
+          JS
+          npm ci --ignore-scripts --no-audit --no-fund 2>&1 | tee "$evidence/install.txt"
+          set +e
+          npm audit --json --audit-level=high > "$evidence/audit.json"
+          status=$?
+          set -e
+          echo "$status" > "$evidence/audit-exit.txt"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const dir=process.env.EVIDENCE;
+          const report=JSON.parse(fs.readFileSync(dir+'/audit.json','utf8'));
+          if(!report.metadata?.vulnerabilities||!report.vulnerabilities||report.error) throw Error('Audit unavailable');
+          const targets=['react-router','protobufjs','websocket-driver'];
+          if(targets.some(n=>Object.hasOwn(report.vulnerabilities,n))||report.metadata.vulnerabilities.high!==0||report.metadata.vulnerabilities.critical!==0) throw Error('Security gate remains blocked');
+          JS
+          test "$status" -eq 0
+          sha256sum "$evidence/package.json" "$evidence/package-lock.json" > "$evidence/sha256.txt"
+      - name: Preserve candidate evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nt-targeted-lock-candidate
+          path: ${{ runner.temp }}/nt-lock-evidence
+          if-no-files-found: warn
+          retention-days: 3
