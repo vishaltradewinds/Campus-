@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRuntimeCompositionRehearsal} from '../server/productionRuntimeCompositionRehearsal';
+import {createInjectedTrustedBackendRehearsal,DatastoreUnavailable} from '../server/trustedBackendInjectedRehearsal';
+const env={NODE_ENV:'test',NEXUSTALENT_RUNTIME_COMPOSITION_REHEARSAL:'1',NEXUSTALENT_PG_BINDING_REHEARSAL:'1'};
+async function fixture(label:string,fail=false){
+ const calls:string[]=[];
+ const composition=await createRuntimeCompositionRehearsal(async()=>({
+  records:(scope:string)=>({
+   begin:async(input:{uid:string})=>{calls.push(scope+':begin:'+input.uid);return {uid:input.uid};},
+   read:async(tx:{uid:string},path:string)=>{calls.push(scope+':read:'+path);if(fail)throw Error('Synthetic database unavailable');assert.equal(path,'users/'+tx.uid);return {uid:tx.uid,role:'student',name:label,email:'fixture@example.invalid'};},
+   readWorkspaceOffers:async()=>new Map(),listWorkspaceRecords:async()=>[],
+   commit:async()=>{throw Error('Unexpected write');},
+   rollback:async()=>{calls.push(scope+':rollback');}
+  }),
+  directory:{list:async()=>[{id:label,name:label,code:label}]},
+  credentials:{login:async()=>null,logout:async()=>false,changePassword:async()=>false},
+  verify:async()=>({status:'denied' as const}),enroll:async()=>false,
+  close:async()=>{calls.push('closed');}
+ }),env);
+ const backend=createInjectedTrustedBackendRehearsal(composition as unknown as Parameters<typeof createInjectedTrustedBackendRehearsal>[0],env);
+ return {backend,calls};
+}
+test('generated backend reads only injected reader and directory; isolates separate instances',async()=>{
+ const a=await fixture('alpha'),b=await fixture('beta');
+ try{
+  const [one,two]=await Promise.all([a.backend.readOwnAccount('one'),b.backend.readOwnAccount('two')]);
+  assert.equal(one?.name,'alpha');assert.equal(two?.name,'beta');
+  assert.deepEqual(a.calls,['reader:begin:one','reader:read:users/one','reader:rollback']);
+  assert.deepEqual(b.calls,['reader:begin:two','reader:read:users/two','reader:rollback']);
+  assert.equal((await a.backend.listRegistrationInstitutions())[0].id,'alpha');
+ }finally{await Promise.all([a.backend.closePostgresIntegrationStore(),b.backend.closePostgresIntegrationStore()]);}
+});
+test('generated backend maps reader failure to datastore error, rolls back and rejects after close',async()=>{
+ const a=await fixture('failure',true);
+ try{await assert.rejects(a.backend.readOwnAccount('one'),DatastoreUnavailable);assert.deepEqual(a.calls,['reader:begin:one','reader:read:users/one','reader:rollback']);}
+ finally{await a.backend.closePostgresIntegrationStore();}
+ await assert.rejects(a.backend.readOwnAccount('one'),DatastoreUnavailable);
+ assert.equal(a.calls.filter(x=>x==='closed').length,1);
+});
