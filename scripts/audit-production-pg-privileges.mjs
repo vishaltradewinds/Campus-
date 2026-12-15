@@ -32,6 +32,11 @@ SELECT current_database() AS database_name,
       ELSE r.oid = c.relowner END AS table_owner,
  CASE WHEN r.oid IS NULL THEN NULL
       ELSE has_table_privilege(r.oid,c.oid,'DELETE,TRUNCATE,REFERENCES,TRIGGER') END AS dangerous_table_privilege,
+ CASE WHEN r.oid IS NULL THEN NULL
+      ELSE has_any_column_privilege(r.oid,c.oid,'REFERENCES') END AS dangerous_column_privilege,
+ (SELECT count(*)::integer FROM pg_roles extra
+   WHERE starts_with(extra.rolname::text,'nexustalent_app_')
+     AND NOT EXISTS(SELECT 1 FROM expected x WHERE x.login_role=extra.rolname::text)) AS unexpected_app_role_count,
  CASE WHEN e.purpose IN ('directory','login','session','enrollment') THEN
       has_table_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
       OR has_any_column_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
@@ -75,7 +80,7 @@ export function disposablePrivilegeAuditJsonSql(){
  if(!inner.startsWith('WITH expected')||inner.includes(';'))throw Error('Unsafe audit statement');
  return "SELECT COALESCE(json_agg(row_to_json(a)), '[]'::json)::text FROM ("+inner+") a;";
 }
-const expectedKeys=['database_name','purpose','login_role','grant_role','can_login','inherits','superuser','bypass_rls','can_create_role','can_create_db','replication','grant_can_login','grant_elevated','grant_parent_memberships','has_membership_admin_option','inherits_expected_grant','total_direct_memberships','owner_member','table_owner','dangerous_table_privilege','function_only_record_access','identity_direct_table_access','offline_operator_access','expected_function_access','forced_rls','direct_role_memberships'];
+const expectedKeys=['database_name','purpose','login_role','grant_role','can_login','inherits','superuser','bypass_rls','can_create_role','can_create_db','replication','grant_can_login','grant_elevated','grant_parent_memberships','has_membership_admin_option','inherits_expected_grant','total_direct_memberships','owner_member','table_owner','dangerous_table_privilege','dangerous_column_privilege','unexpected_app_role_count','function_only_record_access','identity_direct_table_access','offline_operator_access','expected_function_access','forced_rls','direct_role_memberships'];
 // Parses an intentionally sanitized query result. Do not use this as
 // independent verification that a provider-supplied or synthetic row is real.
 function assessPrivilegeRows(rows,expectedDatabase){
@@ -90,6 +95,8 @@ function assessPrivilegeRows(rows,expectedDatabase){
   if(row.database_name!==expectedDatabase||row.login_role!==runtimeLogins[scope]||row.grant_role!==runtimeGrantRoles[scope])blockers.add('WRONG_SQL_ROLE_OR_DATABASE');
   if(row.can_login!==true||row.inherits!==true||row.superuser!==false||row.bypass_rls!==false||row.can_create_role!==false||row.can_create_db!==false||row.replication!==false)blockers.add('UNSAFE_SQL_LOGIN_ATTRIBUTES');
   if(row.owner_member!==false||row.table_owner!==false||row.dangerous_table_privilege!==false||row.forced_rls!==true)blockers.add('SQL_RLS_OR_OWNERSHIP_UNSAFE');
+  if(row.dangerous_column_privilege!==false)blockers.add('EXCESS_SQL_COLUMN_PRIVILEGE');
+  if(row.unexpected_app_role_count!==0)blockers.add('UNRECONCILED_SQL_RUNTIME_ROLES');
   if(row.grant_can_login!==false||row.inherits_expected_grant!==true||row.total_direct_memberships!==1)blockers.add('UNSAFE_SQL_ROLE_INHERITANCE');
   // A single direct parent is insufficient if that parent has its own memberships.
   // Reject all parent memberships and delegated administration, including SET-only edges.

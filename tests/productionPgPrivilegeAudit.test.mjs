@@ -9,7 +9,7 @@ function rows(){return scopes.map(purpose=>({
  can_login:true,inherits:true,superuser:false,bypass_rls:false,can_create_role:false,can_create_db:false,replication:false,
  grant_can_login:false,grant_elevated:false,grant_parent_memberships:0,has_membership_admin_option:false,
  inherits_expected_grant:true,total_direct_memberships:1,
- owner_member:false,table_owner:false,dangerous_table_privilege:false,forced_rls:true,
+ owner_member:false,table_owner:false,dangerous_table_privilege:false,dangerous_column_privilege:false,unexpected_app_role_count:0,forced_rls:true,
  function_only_record_access:false,identity_direct_table_access:false,offline_operator_access:false,expected_function_access:true,
  direct_role_memberships:[runtimeGrantRoles[purpose]]
 }));}
@@ -126,3 +126,24 @@ test('all runtime scopes must be denied identity table and offline operator priv
   }
  }
 });
+
+// NT-CON-02.3: retain independent auditor coverage in the existing suite.
+{
+const scopes=Object.keys(runtimeGrantRoles);
+const hold='PROVIDER_ATTESTATION_AND_NEGATIVE_TESTS_REQUIRED';
+const fixture=db=>scopes.map(purpose=>({database_name:db,purpose,login_role:runtimeLogins[purpose],grant_role:runtimeGrantRoles[purpose],can_login:true,inherits:true,superuser:false,bypass_rls:false,can_create_role:false,can_create_db:false,replication:false,grant_can_login:false,grant_elevated:false,grant_parent_memberships:0,has_membership_admin_option:false,inherits_expected_grant:true,total_direct_memberships:1,owner_member:false,table_owner:false,dangerous_table_privilege:false,dangerous_column_privilege:false,unexpected_app_role_count:0,function_only_record_access:false,identity_direct_table_access:false,offline_operator_access:false,expected_function_access:true,forced_rls:true,direct_role_memberships:[runtimeGrantRoles[purpose]]}));
+const modes=[['production',assessProductionPrivilegeRows,'nexustalent'],['disposable',assessDisposablePrivilegeRows,'nexustalent_ci']];
+function unchangedHold(result){assert.equal(result.authorizesMigration,false);assert.equal(result.authorizesCutover,false);assert.equal(result.executesSql,false);assert.equal(result.writes,0);assert.ok(result.blockers.includes(hold));}
+test('SQL preserves all expected identities, adds catalog-only column and exact literal prefix roster checks',()=>{const q=productionRolePrivilegeAuditSql();assert.match(q,/has_any_column_privilege\(r.oid,c.oid,'REFERENCES'\) END AS dangerous_column_privilege/);assert.match(q,/starts_with\(extra.rolname::text,'nexustalent_app_'\)/);assert.match(q,/NOT EXISTS\(SELECT 1 FROM expected x WHERE x.login_role=extra.rolname::text\)/);for(const scope of scopes){assert.ok(q.includes(runtimeGrantRoles[scope]));assert.ok(q.includes(runtimeLogins[scope]));}assert.equal(q.includes(';'),false);assert.ok(disposablePrivilegeAuditJsonSql().includes(q));});
+for(const [label,mode,db] of modes){
+ test(label+' baseline remains hold',()=>{const r=mode(fixture(db));assert.deepEqual(r.blockers,[hold]);assert.equal(r.auditedScopes,17);unchangedHold(r);});
+ for(const scope of scopes){
+  test(label+' '+scope+' rejects effective column REFERENCES',()=>{const x=fixture(db);x.find(r=>r.purpose===scope).dangerous_column_privilege=true;const r=mode(x);assert.ok(r.blockers.includes('EXCESS_SQL_COLUMN_PRIVILEGE'));unchangedHold(r);});
+ }
+ for(const [field,values,blocker] of [['dangerous_column_privilege',[null,undefined,0,'false'],'EXCESS_SQL_COLUMN_PRIVILEGE'],['unexpected_app_role_count',[1,-1,null,undefined,'0',false],'UNRECONCILED_SQL_RUNTIME_ROLES']]){
+  for(const [i,value] of values.entries())test(label+' '+field+' unsafe value '+i,()=>{const x=fixture(db);x[0][field]=value;const r=mode(x);assert.ok(r.blockers.includes(blocker));unchangedHold(r);});
+ }
+ test(label+' preserves earlier grant chain and offline operator denials',()=>{for(const patch of [{grant_elevated:true},{grant_parent_memberships:1},{has_membership_admin_option:true},{offline_operator_access:true},{identity_direct_table_access:true},{forced_rls:false},{owner_member:true},{total_direct_memberships:2}]){const x=fixture(db);Object.assign(x[0],patch);const r=mode(x);assert.ok(r.blockers.length>1);unchangedHold(r);}});
+ test(label+' refuses wrong database and unknown result metadata',()=>{const x=fixture(db);x[0].database_name='other';x[1].secret='NOT_A_REAL_SECRET';const r=mode(x);assert.ok(r.blockers.includes('WRONG_SQL_ROLE_OR_DATABASE'));assert.ok(r.blockers.includes('UNSAFE_SQL_AUDIT_RESULT'));assert.ok(!JSON.stringify(r).includes('NOT_A_REAL_SECRET'));unchangedHold(r);});
+}
+}
