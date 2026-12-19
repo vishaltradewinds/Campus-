@@ -1,4 +1,3 @@
-import { academicEligibility } from './academicEligibility';
 import {
   HiringRequirement,
   Institution,
@@ -14,7 +13,6 @@ import {
  * Counts are derived only from authoritative batch/branch records. Missing data
  * is reported as zero instead of being fabricated from total enrollment.
  */
-const recordedCount=(n:unknown):number=>typeof n==='number'&&Number.isFinite(n)&&n>=0?n:0;
 export const getInstitutionMatchesForRequirement = (
   req: HiringRequirement,
   institutions: Institution[],
@@ -25,24 +23,29 @@ export const getInstitutionMatchesForRequirement = (
     let strongMatchCount = 0;
     let availableSeeking = 0;
 
-    (Array.isArray(inst.batches)?inst.batches:[]).forEach((batch) => {
-      (Array.isArray(batch.branches)?batch.branches:[]).forEach((br) => {
-        const isBranchRelevant=academicEligibility(req,{graduationYear:batch.batchYear,program:batch.program,branch:br.branchName});
+    inst.batches.forEach((batch) => {
+      if (!req.graduationYears.includes(batch.batchYear)) return;
+      batch.branches.forEach((br) => {
+        const isBranchRelevant = req.branches.some((reqBranch) => {
+          const a = br.branchName.trim().toLowerCase();
+          const b = reqBranch.trim().toLowerCase();
+          return a === b || a.includes(b) || b.includes(a);
+        });
         if (isBranchRelevant) {
-          eligibleCount += recordedCount(br.totalStudents);
-          strongMatchCount += recordedCount(br.highMatchCount);
-          availableSeeking += recordedCount(br.placementSeeking);
+          eligibleCount += br.totalStudents;
+          strongMatchCount += br.highMatchCount;
+          availableSeeking += br.placementSeeking;
         }
       });
     });
 
     const repEntry = reputationMatrix.find((r) => r.institutionId === inst.id);
-    const histOffer = recordedCount(repEntry?.offerRatePercent ?? inst.historicalOfferRatePercent);
-    const histJoin = recordedCount(repEntry?.joiningRatePercent ?? inst.historicalJoiningRatePercent);
+    const histOffer = repEntry?.offerRatePercent ?? inst.historicalOfferRatePercent;
+    const histJoin = repEntry?.joiningRatePercent ?? inst.historicalJoiningRatePercent;
     const volumeFactor = req.vacancies > 0 ? Math.min(100, (availableSeeking / req.vacancies) * 50) : 0;
     const historyFactor = Math.min(100, Math.max(0, (histOffer * 0.6) + (histJoin * 0.4)));
-    const responseFactor = Math.min(100, Math.max(0, recordedCount(inst.responseRatePercent)));
-    const ratingFactor = Math.min(100, Math.max(0, (recordedCount(inst.overallRating) / 5) * 100));
+    const responseFactor = Math.min(100, Math.max(0, inst.responseRatePercent));
+    const ratingFactor = Math.min(100, Math.max(0, (inst.overallRating / 5) * 100));
 
     const fitScore = Math.round(
       volumeFactor * 0.25 + historyFactor * 0.35 + responseFactor * 0.2 + ratingFactor * 0.2
@@ -51,7 +54,7 @@ export const getInstitutionMatchesForRequirement = (
     const reasons = [
       `${availableSeeking} placement-seeking candidates recorded in matching academic data`,
       `${histJoin}% historical joining rate with ${histOffer}% offer rate`,
-      Number.isFinite(inst.responseRatePercent)?`${inst.responseRatePercent}% recorded responsiveness on talent calls`:'Responsiveness not recorded',
+      `${inst.responseRatePercent}% recorded responsiveness on talent calls`,
     ];
 
     return {
@@ -99,7 +102,7 @@ export const getStudentMatchesForRequirement = (
     const missingSkills: string[] = [];
     let skillScore = 0;
 
-    const academicEligible = academicEligibility(req,stu);
+    const academicEligible = req.graduationYears.includes(stu.graduationYear);
     const gradYearMatch = academicEligible ? 100 : 0;
     const cgpaScore = Math.min(100, Math.max(0, (stu.cgpa / 10) * 100));
     const academicScore = Math.round(gradYearMatch * 0.5 + cgpaScore * 0.5);

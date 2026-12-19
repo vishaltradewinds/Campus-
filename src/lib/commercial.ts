@@ -91,11 +91,9 @@ export interface SuccessFeeQuote {
 }
 
 export function quoteSuccessFee(compensationMinor: number, feeRateBps = 500, currency: CurrencyCode = 'INR'): SuccessFeeQuote {
-  if(!Number.isSafeInteger(compensationMinor)||compensationMinor<0||!Number.isFinite(feeRateBps))throw new Error('Invalid minor-unit compensation or fee rate');
-  const compensation = compensationMinor;
+  const compensation = Math.max(0, Math.floor(compensationMinor));
   const rate = Math.max(0, Math.min(10000, Math.floor(feeRateBps)));
-  const feeAmountMinor=Number((BigInt(compensation)*BigInt(rate))/10000n);
-  return { currency, compensationMinor: compensation, feeRateBps: rate, feeAmountMinor };
+  return { currency, compensationMinor: compensation, feeRateBps: rate, feeAmountMinor: Math.floor((compensation * rate) / 10000) };
 }
 
 export function planAmountMinor(code: CommercialPlanCode): number {

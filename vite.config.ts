@@ -6,7 +6,6 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss()],
-    build: { manifest: true },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
