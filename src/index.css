@@ -2,12 +2,12 @@
 
 @layer base {
   :root {
-    --font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
-    --font-mono: ui-monospace, 'Consolas', monospace;
+    --font-sans: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
   }
 
   body {
-    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
     background-color: #f8fafc;
     color: #0f172a;
     overflow-x: hidden;
