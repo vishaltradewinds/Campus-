@@ -467,8 +467,11 @@ test('candidate projection exposes only current verified evidence and excludes e
 });
 
 
-test('candidate projection excludes all evidence when skill consent is disabled', async () => {
+test('candidate projection excludes all evidence when skill consent is disabled and scrubs stale shared fields', async () => {
+  const crypto = await import('node:crypto');
+  const projectionId = crypto.createHash('sha256').update('emp-scope:camp-scope:stu-scope').digest('hex');
   const calls = installMock({
+    [`candidateProfiles/${projectionId}`]: { studentId: 'stu-scope', employerId: 'emp-scope', campaignId: 'camp-scope', email: 'stale-private@example.com', verifiedEvidence: [{ id: 'old-education' }] },
     'users/emp-scope': { role: 'employer' },
     'campaigns/camp-scope': { employerId: 'emp-scope', requirement: { role: 'Analyst' } },
     'students/stu-scope': {
@@ -507,6 +510,8 @@ test('candidate projection excludes all evidence when skill consent is disabled'
   const fields = projectionWrite.update.fields;
   assert.equal(fields.verifiedEvidence, undefined);
   assert.equal(fields.verifiedSkills, undefined);
+  assert.equal(fields.email, undefined);
+  assert.ok(body.writes.some((w: any) => w.update?.name?.endsWith(`/candidateProfiles/${projectionId}`)), 'existing projection must be replaced to scrub stale consented fields');
 });
 
 test('commercial order reservation is persisted before any provider order can be created', async () => {
