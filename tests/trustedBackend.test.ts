@@ -414,3 +414,86 @@ test('candidate projection exposes only current verified evidence and excludes e
   const verifiedSkills = fields.verifiedSkills.arrayValue.values.map((v: any) => v.mapValue.fields.evidenceId.stringValue);
   assert.deepEqual(verifiedSkills, ['ev-current']);
 });
+
+
+test('commercial order reservation is persisted before any provider order can be created', async () => {
+  const calls = installMock({
+    'users/emp-pay': { role: 'employer' },
+    'campaigns/camp-pay': { employerId: 'emp-pay' },
+  });
+  const input = { actorUid: 'emp-pay', requestId: 'payment-request-001', invoiceId: 'inv-payment-001', ownerUid: 'emp-pay', amountMinor: 450000, currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay' };
+  const result = await backend.reserveCommercialOrder(input);
+  assert.equal(result.status, 'reserved');
+  const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit);
+  const body = JSON.parse(String(commit?.init?.body));
+  const reservation = body.writes.find((w: any) => w.update.name.includes('/commercialOrderRequests/'));
+  assert.ok(reservation);
+  assert.equal(reservation.update.fields.status.stringValue, 'creating');
+  assert.equal(body.writes.some((w: any) => w.update.name.includes('/invoices/')), false);
+});
+
+test('commercial order request replay returns existing order and rejects changed payload', async () => {
+  const { createHash } = await import('node:crypto');
+  const requestHash = createHash('sha256').update(JSON.stringify({ ownerUid: 'emp-pay', amountMinor: 450000, currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay' })).digest('hex');
+  const id = createHash('sha256').update('emp-pay:payment-request-002:RAZORPAY_ORDER').digest('hex');
+  const calls = installMock({
+    'users/emp-pay': { role: 'employer' },
+    'campaigns/camp-pay': { employerId: 'emp-pay' },
+    [`commercialOrderRequests/${id}`]: { requestHash, invoiceId: 'inv-existing', status: 'created', providerOrderId: 'order-existing' },
+  });
+  const input = { actorUid: 'emp-pay', requestId: 'payment-request-002', invoiceId: 'inv-new-random', ownerUid: 'emp-pay', amountMinor: 450000, currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay' };
+  const replay = await backend.reserveCommercialOrder(input);
+  assert.deepEqual(replay, { status: 'created', invoiceId: 'inv-existing', providerOrderId: 'order-existing' });
+  assert.equal(calls.some(c => c.url.includes(':commit')), false);
+  await assert.rejects(() => backend.reserveCommercialOrder({ ...input, amountMinor: 900000 }), /different commercial order/);
+});
+
+test('commercial order completion atomically writes invoice, request binding and order index', async () => {
+  const { createHash } = await import('node:crypto');
+  const requestHash = createHash('sha256').update(JSON.stringify({ ownerUid: 'emp-pay', amountMinor: 450000, currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay' })).digest('hex');
+  const id = createHash('sha256').update('emp-pay:payment-request-003:RAZORPAY_ORDER').digest('hex');
+  const calls = installMock({
+    [`commercialOrderRequests/${id}`]: { id, actorUid: 'emp-pay', requestId: 'payment-request-003', requestHash, invoiceId: 'inv-payment-003', amountMinor: 450000, currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay', status: 'creating' },
+  });
+  const result = await backend.completeCommercialOrder({ actorUid: 'emp-pay', requestId: 'payment-request-003', invoiceId: 'inv-payment-003', ownerUid: 'emp-pay', amountMinor: 450000, currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay', providerOrderId: 'order-payment-003' });
+  assert.equal(result.replayed, false);
+  const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit);
+  const body = JSON.parse(String(commit?.init?.body));
+  assert.ok(body.writes.some((w: any) => w.update.name.endsWith('/invoices/inv-payment-003')));
+  assert.ok(body.writes.some((w: any) => w.update.name.includes('/razorpayOrderIndex/')));
+  const request = body.writes.find((w: any) => w.update.name.endsWith(`/commercialOrderRequests/${id}`));
+  assert.equal(request.update.fields.status.stringValue, 'created');
+  assert.equal(request.update.fields.providerOrderId.stringValue, 'order-payment-003');
+});
+
+test('Razorpay webhook only updates an invoice when order, amount and currency match', async () => {
+  const { createHash } = await import('node:crypto');
+  const indexId = createHash('sha256').update('order-valid-1').digest('hex');
+  const calls = installMock({
+    [`razorpayOrderIndex/${indexId}`]: { providerOrderId: 'order-valid-1', invoiceId: 'inv-valid-1' },
+    'invoices/inv-valid-1': { id: 'inv-valid-1', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: 'order-valid-1', amountMinor: 450000, currency: 'INR', status: 'issued', campaignId: 'camp-pay' },
+    'campaignCharges/inv-valid-1': { id: 'inv-valid-1', status: 'pending' },
+  });
+  const result = await backend.recordRazorpayWebhook({ eventId: 'evt-valid-001', eventType: 'payment.captured', orderId: 'order-valid-1', paymentId: 'pay-valid-1', status: 'captured', amountMinor: 450000, currency: 'INR' });
+  assert.deepEqual(result, { replayed: false, quarantined: false });
+  const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit);
+  const body = JSON.parse(String(commit?.init?.body));
+  const invoice = body.writes.find((w: any) => w.update.name.endsWith('/invoices/inv-valid-1'));
+  assert.equal(invoice.update.fields.status.stringValue, 'paid');
+});
+
+test('Razorpay webhook mismatch is quarantined without changing invoice status', async () => {
+  const { createHash } = await import('node:crypto');
+  const indexId = createHash('sha256').update('order-valid-2').digest('hex');
+  const calls = installMock({
+    [`razorpayOrderIndex/${indexId}`]: { providerOrderId: 'order-valid-2', invoiceId: 'inv-valid-2' },
+    'invoices/inv-valid-2': { id: 'inv-valid-2', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: 'order-valid-2', amountMinor: 450000, currency: 'INR', status: 'issued' },
+  });
+  const result = await backend.recordRazorpayWebhook({ eventId: 'evt-mismatch-001', eventType: 'payment.captured', orderId: 'order-valid-2', paymentId: 'pay-mismatch-1', invoiceId: 'inv-valid-2', status: 'captured', amountMinor: 1, currency: 'INR' });
+  assert.deepEqual(result, { replayed: false, quarantined: true });
+  const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit);
+  const body = JSON.parse(String(commit?.init?.body));
+  assert.equal(body.writes.some((w: any) => w.update.name.endsWith('/invoices/inv-valid-2')), false);
+  const event = body.writes.find((w: any) => w.update.name.endsWith('/billingEvents/evt-mismatch-001'));
+  assert.equal(event.update.fields.status.stringValue, 'quarantined_mismatch');
+});
