@@ -140,9 +140,9 @@ app.post("/api/commercial/razorpay/webhook", async (req, res) => {
  const signature=req.header("x-razorpay-signature")||''; if(!verifyRazorpayWebhookSignature(raw,signature,secret))return res.status(401).send("Invalid signature");
  try{
   const body=JSON.parse(raw.toString('utf8')) as any; const eventId=req.header("x-razorpay-event-id")||razorpayWebhookDigest(raw,secret);
-  const payment=body?.payload?.payment?.entity; const order=body?.payload?.order?.entity;
-  const eventType=String(body?.event||'unknown'); const normalizedStatus=eventType==='refund.processed'?'refunded':eventType==='payment.captured'||eventType==='order.paid'?'captured':eventType==='payment.failed'?'failed':payment?.status||'received';
-  await recordRazorpayWebhook({eventId,eventType,orderId:order?.id||payment?.order_id,paymentId:payment?.id,status:normalizedStatus,amountMinor:Number(payment?.amount||order?.amount||0),currency:payment?.currency||order?.currency||'INR',invoiceId:order?.notes?.invoiceId||payment?.notes?.invoiceId});
+  const payment=body?.payload?.payment?.entity; const order=body?.payload?.order?.entity; const refund=body?.payload?.refund?.entity;
+  const eventType=String(body?.event||'unknown'); const normalizedStatus=eventType==='refund.processed'?'refunded':eventType==='refund.failed'?'refund_failed':eventType==='refund.created'?'refund_pending':eventType==='payment.captured'||eventType==='order.paid'?'captured':eventType==='payment.failed'?'failed':payment?.status||'received';
+  await recordRazorpayWebhook({eventId,eventType,orderId:order?.id||payment?.order_id,paymentId:payment?.id||refund?.payment_id,refundId:refund?.id,refundAmountMinor:refund?Number(refund.amount||0):undefined,status:normalizedStatus,amountMinor:Number(payment?.amount||order?.amount||0),currency:payment?.currency||order?.currency||refund?.currency||'INR',invoiceId:order?.notes?.invoiceId||payment?.notes?.invoiceId});
   return res.status(200).json({received:true});
  }catch(error){console.error("Razorpay webhook processing failed", safeErrorCode(error));return res.status(500).json({error:"Webhook processing failed"});}
 });
