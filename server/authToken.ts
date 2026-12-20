@@ -34,6 +34,7 @@ export function firebaseTokenIsRevoked(
   disabled: boolean | undefined,
 ): boolean {
   if (disabled === true || (disabled !== false)) return true;
+  if (typeof validSince === "string" && validSince.trim().length === 0) return true;
   const boundary = typeof validSince === "string" ? Number(validSince) : validSince;
   if (typeof boundary !== "number" || !Number.isFinite(boundary) || boundary < 0) return true;
   try {
