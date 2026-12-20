@@ -859,6 +859,25 @@ test('identity role change proposal requires a super-admin and records dual-cont
   assert.equal(writes.some((w: any) => w.update.name.includes('/auditEvents/')), true);
 });
 
+
+test('identity role proposal rejects requestId reuse with a changed target or role', async () => {
+  const crypto = await import('node:crypto');
+  const requestId = 'role-propose-reuse';
+  const proposalId = crypto.createHash('sha256').update('admin-1:' + requestId).digest('hex');
+  installMock({
+    'users/admin-1': { role: 'super_admin' },
+    'users/target-1': { role: 'student' },
+    [`adminIdentityLifecycleRequests/${proposalId}`]: {
+      id: proposalId, actorUid: 'admin-1', requestId, targetUid: 'target-1',
+      previousRole: 'student', targetRole: 'institution', status: 'pending_approval'
+    }
+  });
+  await assert.rejects(
+    () => backend.proposeUserRoleChange({ actorUid: 'admin-1', requestId, targetUid: 'target-1', targetRole: 'employer' }),
+    /request ID was already used/
+  );
+});
+
 test('identity role change approval synchronizes Firebase claims and revokes refresh tokens', async () => {
   const crypto = await import('node:crypto');
   const requestId = crypto.createHash('sha256').update('admin-1:role-propose-002').digest('hex');
