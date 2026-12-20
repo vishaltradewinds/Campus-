@@ -575,3 +575,41 @@ test('commercial reconciliation approval requires a distinct super-admin and exa
  await assert.rejects(()=>backend.approveCommercialOrderReconciliation({approverUid:'admin-approver',reservationActorUid,requestId,invoiceId,providerEvidence:{...evidence,amountMinor:1}}),/does not match/);
  assert.equal(mismatchCalls.some(c=>c.url.includes(':commit')),false);
 });
+
+
+test('commercial reconciliation refuses a second candidate for the same reservation', async () => {
+ const { createHash } = await import('node:crypto');
+ const requestId='payment-reconcile-003',reservationActorUid='employer-pay',invoiceId='inv-reconcile-003';
+ const reservationId=createHash('sha256').update(`${reservationActorUid}:${requestId}:RAZORPAY_ORDER`).digest('hex');
+ const first={providerOrderId:'order-reconcile-first',amountMinor:450000,currency:'INR',receipt:invoiceId.slice(0,40),notesInvoiceId:invoiceId,environment:'test' as const};
+ const proposalId=createHash('sha256').update(reservationId).digest('hex');
+ const evidenceHash=createHash('sha256').update(JSON.stringify(first)).digest('hex');
+ const calls=installMock({
+  'users/admin-proposer':{role:'super_admin'},
+  [`commercialOrderRequests/${reservationId}`]:{actorUid:reservationActorUid,requestId,invoiceId,status:'creating',amountMinor:450000,currency:'INR'},
+  [`commercialOrderReconciliations/${proposalId}`]:{id:proposalId,reservationActorUid,invoiceId,providerOrderId:first.providerOrderId,evidenceHash,status:'pending_approval'}
+ });
+ await assert.rejects(()=>backend.proposeCommercialOrderReconciliation({
+  actorUid:'admin-proposer',reservationActorUid,requestId,invoiceId,
+  providerEvidence:{...first,providerOrderId:'order-reconcile-second'}
+ }),/different reconciliation proposal already exists/);
+ assert.equal(calls.some(c=>c.url.includes(':commit')),false);
+});
+
+test('approved commercial reconciliation replay is idempotent and performs no second write', async () => {
+ const { createHash } = await import('node:crypto');
+ const requestId='payment-reconcile-004',reservationActorUid='employer-pay',invoiceId='inv-reconcile-004';
+ const reservationId=createHash('sha256').update(`${reservationActorUid}:${requestId}:RAZORPAY_ORDER`).digest('hex');
+ const evidence={providerOrderId:'order-reconcile-replay',amountMinor:450000,currency:'INR',receipt:invoiceId.slice(0,40),notesInvoiceId:invoiceId,environment:'test' as const};
+ const proposalId=createHash('sha256').update(reservationId).digest('hex');
+ const evidenceHash=createHash('sha256').update(JSON.stringify(evidence)).digest('hex');
+ const calls=installMock({
+  'users/admin-reviewer':{role:'super_admin'},
+  [`commercialOrderRequests/${reservationId}`]:{actorUid:reservationActorUid,requestId,invoiceId,status:'created',providerOrderId:evidence.providerOrderId},
+  [`commercialOrderReconciliations/${proposalId}`]:{id:proposalId,actorUid:'admin-proposer',status:'approved',providerOrderId:evidence.providerOrderId,evidenceHash,approvalEvidenceHash:evidenceHash}
+ });
+ const result=await backend.approveCommercialOrderReconciliation({approverUid:'admin-reviewer',reservationActorUid,requestId,invoiceId,providerEvidence:evidence});
+ assert.deepEqual(result,{invoiceId,replayed:true});
+ assert.equal(calls.some(c=>c.url.includes(':commit')),false);
+});
+
