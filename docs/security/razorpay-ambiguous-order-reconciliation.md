@@ -43,7 +43,7 @@ Using an approved Razorpay dashboard or provider API credential with the minimum
 
 - Record the provider order ID and evidence in the incident record.
 - Have a second authorized reviewer verify the match against the original reservation values.
-- Use the authenticated proposal endpoint `POST /api/commercial/razorpay/reconciliation/propose`. The server performs a read-only Razorpay order lookup and checks the exact provider order ID, amount, currency, receipt and invoice note against the original reservation.
+- Use the authenticated proposal endpoint `POST /api/commercial/razorpay/reconciliation/propose`. The server performs a read-only Razorpay order lookup and checks the exact provider order ID, amount, currency, receipt, invoice note and test/live key environment against the original reservation. Only one proposal is allowed for a reservation; a second candidate is rejected.
 - A different authenticated `super_admin` must use `POST /api/commercial/razorpay/reconciliation/approve`. The server performs a fresh read-only provider lookup and requires the evidence hash to match the proposal.
 - Approval atomically writes the invoice, provider-order index, completed reservation, billing event, campaign charge (when applicable), and immutable proposal/approval audit events.
 - If the evidence does not match, the proposal is missing, or approval fails, leave the reservation unchanged and escalate. Do not patch Firestore manually.
@@ -76,7 +76,7 @@ Payment settlement is separate from order creation. Invoice issuance does not me
 
 ## Current implementation boundary
 
-The application now supports a **matched-existing-order** reconciliation path with two distinct authenticated `super_admin` accounts. The proposer and approver must be different Firebase UIDs. Each endpoint independently verifies the administrator role from the trusted user record. The provider lookup is read-only; the approval endpoint repeats the lookup rather than trusting client-supplied evidence. The accepted evidence is bound to the original reservation by provider order ID, exact amount, currency, receipt and invoice note.
+The application now supports a **matched-existing-order** reconciliation path with two distinct authenticated `super_admin` accounts. The proposer and approver must be different Firebase UIDs. Each endpoint independently verifies the administrator role from the trusted user record. The provider lookup is read-only; the approval endpoint repeats the lookup rather than trusting client-supplied evidence. The accepted evidence is bound to the original reservation by provider order ID, exact amount, currency, receipt, invoice note and test/live key environment. The reservation can have only one pending candidate proposal; multiple candidates require escalation rather than selecting one through this workflow.
 
 This workflow does **not** resolve a negative provider search, multiple candidate orders, an inconclusive provider response, or a provider order whose receipt/notes do not match the original reservation. Those cases remain blocked and must be escalated to engineering/payments operations. The workflow does not mark an invoice paid; settlement remains controlled by the signed, matched webhook path.
 
