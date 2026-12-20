@@ -917,3 +917,111 @@ test('legacy role mutation fails closed for super-admin promotion and demotion',
   }), /audited Firebase Admin identity lifecycle/);
   assert.equal(demotionCalls.some(c => c.url.includes(':commit')), false);
 });
+
+
+test('identity lifecycle fails closed when Firebase Auth account lookup fails', async () => {
+  const crypto = await import('node:crypto');
+  const requestId = crypto.createHash('sha256').update('admin-1:role-lookup-failure').digest('hex');
+  const calls = installMock({
+    'users/admin-2': { role: 'super_admin' },
+    'users/target-1': { role: 'employer', identityClaimsStatus: 'pending' },
+    [`adminIdentityLifecycleRequests/${requestId}`]: {
+      id: requestId, actorUid: 'admin-1', approverUid: 'admin-2', targetUid: 'target-1',
+      previousRole: 'student', targetRole: 'institution', status: 'claims_pending'
+    }
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith('accounts:lookup')) return new Response('{"error":"unavailable"}', { status: 503 });
+    return originalFetch(input, init);
+  };
+  await assert.rejects(
+    () => backend.approveUserRoleChange({ approverUid: 'admin-2', requestId }),
+    /Firebase Auth account lookup failed/
+  );
+  assert.equal(calls.some(c => c.url.endsWith('accounts:update')), false);
+  assert.equal(calls.some(c => c.url.includes(':commit') && String(c.init?.body).includes('"completed"')), false);
+});
+
+test('identity lifecycle rejects malformed existing Firebase custom claims without updating Auth', async () => {
+  const crypto = await import('node:crypto');
+  const requestId = crypto.createHash('sha256').update('admin-1:role-malformed-claims').digest('hex');
+  installMock({
+    'users/admin-2': { role: 'super_admin' },
+    'users/target-1': { role: 'employer', identityClaimsStatus: 'pending' },
+    [`adminIdentityLifecycleRequests/${requestId}`]: {
+      id: requestId, actorUid: 'admin-1', approverUid: 'admin-2', targetUid: 'target-1',
+      previousRole: 'student', targetRole: 'institution', status: 'claims_pending'
+    }
+  });
+  const originalFetch = globalThis.fetch;
+  let authUpdateCalls = 0;
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith('accounts:lookup')) return new Response(JSON.stringify({ users: [{ localId: 'target-1', customAttributes: '{invalid-json' }] }), { status: 200 });
+    if (String(input).endsWith('accounts:update')) authUpdateCalls++;
+    return originalFetch(input, init);
+  };
+  await assert.rejects(
+    () => backend.approveUserRoleChange({ approverUid: 'admin-2', requestId }),
+    /Existing Firebase custom claims are not valid JSON/
+  );
+  assert.equal(authUpdateCalls, 0);
+});
+
+test('identity lifecycle rejects oversized custom claims without updating Auth', async () => {
+  const crypto = await import('node:crypto');
+  const requestId = crypto.createHash('sha256').update('admin-1:role-oversized-claims').digest('hex');
+  installMock({
+    'users/admin-2': { role: 'super_admin' },
+    'users/target-1': { role: 'employer', identityClaimsStatus: 'pending' },
+    [`adminIdentityLifecycleRequests/${requestId}`]: {
+      id: requestId, actorUid: 'admin-1', approverUid: 'admin-2', targetUid: 'target-1',
+      previousRole: 'student', targetRole: 'institution', status: 'claims_pending'
+    }
+  });
+  const originalFetch = globalThis.fetch;
+  let authUpdateCalls = 0;
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith('accounts:lookup')) return new Response(JSON.stringify({ users: [{ localId: 'target-1', customAttributes: JSON.stringify({ large: 'x'.repeat(1100) }) }] }), { status: 200 });
+    if (String(input).endsWith('accounts:update')) authUpdateCalls++;
+    return originalFetch(input, init);
+  };
+  await assert.rejects(
+    () => backend.approveUserRoleChange({ approverUid: 'admin-2', requestId }),
+    /custom claims exceed the 1000-byte limit/
+  );
+  assert.equal(authUpdateCalls, 0);
+});
+
+test('identity lifecycle keeps claims_pending after Auth update failure and allows an audited retry', async () => {
+  const crypto = await import('node:crypto');
+  const requestId = crypto.createHash('sha256').update('admin-1:role-retry-after-auth-failure').digest('hex');
+  const docs = {
+    'users/admin-2': { role: 'super_admin' },
+    'users/target-1': { role: 'employer', identityClaimsStatus: 'pending' },
+    [`adminIdentityLifecycleRequests/${requestId}`]: {
+      id: requestId, actorUid: 'admin-1', approverUid: 'admin-2', targetUid: 'target-1',
+      previousRole: 'student', targetRole: 'institution', status: 'claims_pending'
+    }
+  };
+  const calls = installMock(docs);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith('accounts:update')) return new Response('{"error":"temporary failure"}', { status: 503 });
+    return originalFetch(input, init);
+  };
+  await assert.rejects(
+    () => backend.approveUserRoleChange({ approverUid: 'admin-2', requestId }),
+    /claims update or refresh-token revocation failed/
+  );
+  assert.equal(calls.some(c => c.url.includes(':commit') && String(c.init?.body).includes('"completed"')), false);
+
+  const retryCalls = installMock(docs);
+  const retry = await backend.approveUserRoleChange({ approverUid: 'admin-2', requestId });
+  assert.equal(retry.status, 'completed');
+  assert.equal(retry.replayed, false);
+  const authUpdate = retryCalls.find(c => c.url.endsWith('accounts:update'));
+  assert.ok(authUpdate);
+  const finalCommit = retryCalls.filter(c => c.url.includes(':commit')).at(-1);
+  assert.ok(String(finalCommit?.init?.body).includes('"completed"'));
+});
