@@ -1,0 +1,90 @@
+# Razorpay ambiguous-order reconciliation runbook
+
+**Status:** operational control draft; not evidence of production readiness  
+**Applies to:** commercial invoice order creation using `commercialOrderRequests`  
+**Environment:** use only the explicitly approved non-production environment until production release is separately authorized
+
+## Purpose
+
+A reservation is persisted with status `creating` before the application calls Razorpay. If the provider accepts an order but the application times out, loses the response, or cannot persist the provider order ID, the reservation intentionally remains `creating`. A repeat request with the same actor and request ID returns `in_progress`; it does not create another provider order.
+
+This is fail-closed duplicate prevention. It also means an ambiguous reservation needs controlled reconciliation.
+
+## Safety rules
+
+1. Do not retry order creation with a new request ID merely to get around an `in_progress` reservation.
+2. Do not manually edit Firestore documents, invoice records, request reservations, order indexes, billing events, or campaign charges.
+3. Do not infer that an order was not created from a client timeout, missing browser response, or missing local invoice.
+4. Do not mark an invoice paid from a dashboard screenshot, email, customer statement, or an unverified webhook payload.
+5. Keep the reservation, provider evidence, reconciliation decision, and any corrective action linked by the original actor ID, request ID, invoice ID, and provider order ID where available.
+6. Production reconciliation requires a named operator, a second-person approver, an approved change record, and an independently retained evidence packet. No such approval is implied by this document.
+
+## Reconciliation procedure
+
+### 1. Freeze automatic retries
+
+- Preserve the original actor ID, request ID, invoice ID, amount in minor units, currency, creation time, and request payload hash.
+- Confirm the request is still in `creating` and has not already been completed.
+- Stop automated or operator-initiated attempts to create another order for this business request.
+- Record the incident/change reference and the operator who took custody.
+
+### 2. Query the provider using read-only access
+
+Using an approved Razorpay dashboard or provider API credential with the minimum read-only scope:
+
+- Search the provider's order records for the original order-creation attempt using the available time window, amount, currency, receipt/reference metadata, and other provider-supported identifiers.
+- Inspect candidate orders individually. Confirm account/environment, amount, currency, creation time, receipt/reference, and current provider status.
+- Save provider-generated order details or an API response with retrieval time and environment. Redact secrets and customer-sensitive fields not required for reconciliation.
+- If more than one candidate matches, or the evidence is inconclusive, stop and escalate. Do not choose one by guesswork.
+
+### 3. Decide the outcome
+
+**A. Exactly one provider order is conclusively matched**
+
+- Record the provider order ID and evidence in the incident record.
+- Have a second authorized reviewer verify the match against the original reservation values.
+- Use only a reviewed, supported application reconciliation operation to attach the provider order to the existing reservation and issue the invoice/index atomically.
+- If no such application operation is available, leave the reservation unchanged and escalate to engineering. Do not patch Firestore manually.
+
+**B. No provider order is found**
+
+- A single negative search is not proof of non-creation. Repeat the read-only search after the provider's documented indexing/consistency interval and check provider request/audit records where available.
+- Obtain second-person approval of the negative finding.
+- Only after the application has a supported, audited way to resolve the original reservation may a new provider-order attempt be considered. Reuse the original business request identity; never bypass idempotency with a fresh request ID.
+- If no supported resolution operation exists, leave the reservation unchanged and escalate to engineering.
+
+**C. Multiple candidates, mismatch, or unclear status**
+
+- Do not issue an invoice or create another order.
+- Preserve all candidates and provider evidence.
+- Escalate to payments operations and engineering for a documented decision.
+
+### 4. Verify completion
+
+After a supported reconciliation operation:
+
+- Confirm exactly one invoice references the selected provider order ID.
+- Confirm the `razorpayOrderIndex` maps that provider order ID to the same invoice.
+- Confirm the reservation is `created` and stores the same provider order ID.
+- Confirm any campaign charge references the same invoice/order and expected amount/currency.
+- Confirm repeated submission of the original request returns the existing result and does not create another provider order.
+- Record the before/after state, evidence references, operator, approver, timestamp, and test result.
+
+Payment settlement is separate from order creation. Invoice issuance does not mean the payment was captured. Payment state must be advanced only by a verified, matched provider event; mismatched or unmatched events must remain quarantined.
+
+## Current implementation limitation
+
+The current application exposes reservation and completion operations. The completion operation requires an existing `creating` reservation and a provider order ID, but there is no dedicated, audited operator reconciliation/resolution workflow in this change set. Therefore, cases A and B above must stop at engineering escalation until that workflow is implemented and independently tested. This runbook does **not** authorize direct database edits or manual status transitions.
+
+## Required release evidence
+
+Before production use, attach:
+
+- A tested, least-privilege read-only provider lookup procedure.
+- An audited reconciliation operation with dual control and idempotency protections.
+- Tests for provider order found, provider order absent after consistency delay, duplicate candidates, mismatched amount/currency, replay, and concurrent reconciliation.
+- Evidence retention and redaction rules.
+- Named operations owner, approver, escalation path, and response-time target.
+- Independent security review and explicit production release approval.
+
+Until those items are complete, ambiguous `creating` reservations are an operational escalation requiring engineering intervention; do not improvise a database repair.
