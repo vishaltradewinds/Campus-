@@ -78,3 +78,8 @@ Do not request or commit credentials. Do not test against production identities.
 ## 5. Current decision
 
 **NOT IMPLEMENTED / NOT VERIFIED.** This document is a controlled implementation specification, not an operational administrator management feature. The existing role mutation must not be represented as complete Firebase custom-claim provisioning or revocation. NT-F02 remains partially verified; NT-F01 production IAM remains not verified. No production Firebase Auth users, claims, refresh tokens, Firestore documents, IAM bindings, or deployment settings were accessed or changed.
+
+
+## Legacy-path containment update (20 Dec 2026)
+
+The existing `PROVISION_USER_ROLE` action now rejects both super-admin promotion and demotion before any Firestore commit. This is an interim fail-closed containment guard, not the authoritative lifecycle described above. Automated regression tests cover both directions and verify no commit is issued. Gate #920 passed on exact commit `43df1dc39d5f844d7e0a481a7231a0a3c818cf31`. The complete Admin SDK claim synchronization, two-person lifecycle, refresh-token revocation, partial-failure reconciliation, and production identity governance remain **NOT IMPLEMENTED / NOT VERIFIED**. No production Firebase identity was modified.
