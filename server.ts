@@ -118,16 +118,16 @@ const reconciliationRequestSchema=z.object({reservationActorUid:z.string().min(1
 app.post("/api/commercial/razorpay/reconciliation/propose",rateLimit,verifyFirebaseIdToken,async(req,res)=>{
  const parsed=reconciliationRequestSchema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:"A reservation owner, original requestId, invoiceId and providerOrderId are required"});
  const identity=res.locals.identity as VerifiedIdentity;
- try{await authorizeCommercialReconciliationAdmin(identity.uid,res.locals.firebaseIdToken as string);const providerEvidence=await fetchRazorpayReconciliationEvidence(parsed.data.providerOrderId);
-  const result=await proposeCommercialOrderReconciliation({actorUid:identity.uid,reservationActorUid:parsed.data.reservationActorUid,requestId:parsed.data.requestId,invoiceId:parsed.data.invoiceId,providerEvidence,firebaseIdToken:res.locals.firebaseIdToken as string});
+ try{await authorizeCommercialReconciliationAdmin(identity.uid);const providerEvidence=await fetchRazorpayReconciliationEvidence(parsed.data.providerOrderId);
+  const result=await proposeCommercialOrderReconciliation({actorUid:identity.uid,reservationActorUid:parsed.data.reservationActorUid,requestId:parsed.data.requestId,invoiceId:parsed.data.invoiceId,providerEvidence});
   return res.status(result.replayed?200:202).json({success:true,...result});
  }catch(error){const message=String(error);if(message.includes('authorization'))return res.status(403).json({error:"Reconciliation proposal is not authorized"});if(message.includes('not found')||message.includes('does not match')||message.includes('already'))return res.status(409).json({error:"Provider evidence or reservation did not pass reconciliation checks"});console.error('Commercial reconciliation proposal failed',safeErrorCode(error));return res.status(502).json({error:"Reconciliation proposal could not be recorded"});}
 });
 app.post("/api/commercial/razorpay/reconciliation/approve",rateLimit,verifyFirebaseIdToken,async(req,res)=>{
  const parsed=reconciliationRequestSchema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:"A reservation owner, original requestId, invoiceId and providerOrderId are required"});
  const identity=res.locals.identity as VerifiedIdentity;
- try{await authorizeCommercialReconciliationAdmin(identity.uid,res.locals.firebaseIdToken as string);const providerEvidence=await fetchRazorpayReconciliationEvidence(parsed.data.providerOrderId);
-  const result=await approveCommercialOrderReconciliation({approverUid:identity.uid,reservationActorUid:parsed.data.reservationActorUid,requestId:parsed.data.requestId,invoiceId:parsed.data.invoiceId,providerEvidence,firebaseIdToken:res.locals.firebaseIdToken as string});
+ try{await authorizeCommercialReconciliationAdmin(identity.uid);const providerEvidence=await fetchRazorpayReconciliationEvidence(parsed.data.providerOrderId);
+  const result=await approveCommercialOrderReconciliation({approverUid:identity.uid,reservationActorUid:parsed.data.reservationActorUid,requestId:parsed.data.requestId,invoiceId:parsed.data.invoiceId,providerEvidence});
   return res.status(200).json({success:true,...result});
  }catch(error){const message=String(error);if(message.includes('authorization')||message.includes('different administrators'))return res.status(403).json({error:"Independent reconciliation approval is not authorized"});if(message.includes('not found')||message.includes('does not match')||message.includes('already')||message.includes('creating'))return res.status(409).json({error:"Reconciliation approval did not pass reservation or provider evidence checks"});console.error('Commercial reconciliation approval failed',safeErrorCode(error));return res.status(502).json({error:"Reconciliation approval could not be completed"});}
 });
