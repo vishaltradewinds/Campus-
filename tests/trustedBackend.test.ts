@@ -61,13 +61,15 @@ test('GLOBAL_CONSENT rejects campaigns not targeted to the student institution',
   await assert.rejects(() => backend.executeRecruitmentTransition({ actorUid: 'stu-1', requestId: 'global-consent-2', action: 'GLOBAL_CONSENT', payload: { approved: true, campaignIds: ['camp-other'] } }), /not eligible/);
 });
 
-test('AI demand parsing authorization permits employers only', async () => {
-  installMock({ 'users/employer-ai': { role: 'employer' } });
-  assert.deepEqual(await backend.authorizeEmployerDemandParsing('employer-ai'), { authorized: true });
+test('AI demand parsing authorization permits employers only using the caller token', async () => {
+  const employerCalls = installMock({ 'users/employer-ai': { role: 'employer' } });
+  assert.deepEqual(await backend.authorizeEmployerDemandParsing('employer-ai', 'employer-firebase-token'), { authorized: true });
+  assert.ok(employerCalls.some(call => (call.init?.headers as Record<string,string>)?.Authorization === 'Bearer employer-firebase-token'));
+  assert.equal(employerCalls.filter(call => call.url.includes(':commit')).length, 0);
   installMock({ 'users/student-ai': { role: 'student' } });
-  await assert.rejects(() => backend.authorizeEmployerDemandParsing('student-ai'), /Only an employer/);
+  await assert.rejects(() => backend.authorizeEmployerDemandParsing('student-ai', 'student-firebase-token'), /Only an employer/);
   installMock({});
-  await assert.rejects(() => backend.authorizeEmployerDemandParsing('missing-ai'), /Only an employer/);
+  await assert.rejects(() => backend.authorizeEmployerDemandParsing('missing-ai', 'missing-firebase-token'), /Only an employer/);
 });
 
 test('AI match context is sourced from campaign and consent-filtered student records', async () => {
