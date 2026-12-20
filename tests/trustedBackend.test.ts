@@ -122,7 +122,8 @@ test('candidate projection enforces consent and minimizes unapproved fields', as
 test('ADVANCE_CANDIDATE_STAGE counts a stage only once per opportunity', async () => {
   const calls = installMock({
     'users/stu-1': { role: 'student' },
-    'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'offered', funnelCountedStages: {} },
+    'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'offered', offerRecordId: 'offer-count-1', funnelCountedStages: {} },
+    'offers/offer-count-1': { id: 'offer-count-1', opportunityId: 'opp-1', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 9, status: 'issued' },
     'campaigns/camp-1': { id: 'camp-1', funnel: { offersMade: 1, offersAccepted: 0 }, requirement: {} },
     'students/stu-1': { placementStatus: 'in_process' },
   });
