@@ -114,10 +114,27 @@ test('candidate projection reads require current approved consent', async () => 
   await testEnv.withSecurityRulesDisabled(async context => {
     await setDoc(doc(context.firestore(), 'students', 'student-1'), {
       id: 'student-1',
-      campaignConsents: { 'campaign-1': { status: 'approved' } },
+      campaignConsents: { 'campaign-1': { status: 'approved', employerId: 'employer-1' } },
     });
   });
   await assertSucceeds(getDoc(doc(employer.firestore(), 'candidateProfiles', 'profile-1')));
+});
+
+
+test('candidate projection reads reject consent granted to a different employer', async () => {
+  const employer = roleContext('employer-1', 'employer');
+  await seed({
+    'students/student-cross-employer': {
+      id: 'student-cross-employer',
+      campaignConsents: { 'campaign-1': { status: 'approved', employerId: 'employer-2' } },
+    },
+    'candidateProfiles/profile-cross-employer': {
+      studentId: 'student-cross-employer',
+      employerId: 'employer-1',
+      campaignId: 'campaign-1',
+    },
+  });
+  await assertFails(getDoc(doc(employer.firestore(), 'candidateProfiles', 'profile-cross-employer')));
 });
 
 test('clients cannot directly mutate recruitment workflow collections', async () => {
