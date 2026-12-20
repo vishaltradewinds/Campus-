@@ -61,6 +61,41 @@ test('GLOBAL_CONSENT rejects campaigns not targeted to the student institution',
   await assert.rejects(() => backend.executeRecruitmentTransition({ actorUid: 'stu-1', requestId: 'global-consent-2', action: 'GLOBAL_CONSENT', payload: { approved: true, campaignIds: ['camp-other'] } }), /not eligible/);
 });
 
+test('AI match context is sourced from campaign and consent-filtered student records', async () => {
+  const calls = installMock({
+    'users/emp-ai': { role: 'employer' },
+    'campaigns/camp-ai': { employerId: 'emp-ai', requirement: { role: 'Analyst', requiredSkills: ['Excel'], salaryMinLPA: 4, internalNotes: 'never expose' } },
+    'students/stu-ai': { name: 'Candidate Name', email: 'private@example.com', program: 'B.Com', branch: 'Finance', graduationYear: 2027, cgpa: 8.5, projects: [{ repo: 'private-repo' }], campaignConsents: { 'camp-ai': { status: 'approved', employerId: 'emp-ai', academicDataShared: true, skillBenchmarksShared: false, projectReposShared: false, contactInfoShared: false } } },
+  });
+  const result = await backend.getAuthorizedMatchInsightContext({ actorUid: 'emp-ai', campaignId: 'camp-ai', studentId: 'stu-ai' });
+  assert.deepEqual(result.requirement, { role: 'Analyst', requiredSkills: ['Excel'], salaryMinLPA: 4 });
+  assert.deepEqual(result.profile, { candidateType: 'unknown', program: 'B.Com', branch: 'Finance', graduationYear: 2027, cgpa: 8.5 });
+  assert.equal(JSON.stringify(result).includes('private@example.com'), false);
+  assert.equal(JSON.stringify(result).includes('private-repo'), false);
+  assert.equal(JSON.stringify(result).includes('internalNotes'), false);
+  assert.equal(calls.filter(call => call.url.includes(':commit')).length, 0);
+});
+
+test('AI match context rejects cross-employer campaign access', async () => {
+  installMock({
+    'users/emp-attacker': { role: 'employer' },
+    'campaigns/camp-owned': { employerId: 'emp-victim', requirement: { role: 'Analyst' } },
+    'students/stu-victim': { campaignConsents: { 'camp-owned': { status: 'approved', employerId: 'emp-victim' } } },
+  });
+  await assert.rejects(() => backend.getAuthorizedMatchInsightContext({ actorUid: 'emp-attacker', campaignId: 'camp-owned', studentId: 'stu-victim' }), /not authorized/);
+});
+
+test('AI match context rejects absent, revoked, or mismatched candidate consent', async () => {
+  for (const consent of [undefined, { status: 'revoked', employerId: 'emp-ai' }, { status: 'approved', employerId: 'other-employer' }]) {
+    installMock({
+      'users/emp-ai': { role: 'employer' },
+      'campaigns/camp-ai': { employerId: 'emp-ai', requirement: { role: 'Analyst' } },
+      'students/stu-ai': { campaignConsents: consent ? { 'camp-ai': consent } : {} },
+    });
+    await assert.rejects(() => backend.getAuthorizedMatchInsightContext({ actorUid: 'emp-ai', campaignId: 'camp-ai', studentId: 'stu-ai' }), /consent/);
+  }
+});
+
 test('candidate projection enforces consent and minimizes unapproved fields', async () => {
   const calls = installMock({
     'users/emp-1': { role: 'employer' },
