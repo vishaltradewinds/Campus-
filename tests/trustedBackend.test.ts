@@ -497,3 +497,24 @@ test('Razorpay webhook mismatch is quarantined without changing invoice status',
   const event = body.writes.find((w: any) => w.update.name.endsWith('/billingEvents/evt-mismatch-001'));
   assert.equal(event.update.fields.status.stringValue, 'quarantined_mismatch');
 });
+
+
+test('Razorpay webhook quarantines wrong order IDs and currency mismatches', async () => {
+  const { createHash } = await import('node:crypto');
+  const cases = [
+    { eventId: 'evt-order-mismatch', orderId: 'order-attacker', amountMinor: 450000, currency: 'INR' },
+    { eventId: 'evt-currency-mismatch', orderId: 'order-currency', amountMinor: 450000, currency: 'USD' },
+  ];
+  for (const item of cases) {
+    const indexId = createHash('sha256').update(item.orderId).digest('hex');
+    const calls = installMock({
+      [`razorpayOrderIndex/${indexId}`]: { providerOrderId: item.orderId, invoiceId: 'inv-bound' },
+      'invoices/inv-bound': { id: 'inv-bound', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: 'order-canonical', amountMinor: 450000, currency: 'INR', status: 'issued' },
+    });
+    const result = await backend.recordRazorpayWebhook({ eventId: item.eventId, eventType: 'payment.captured', orderId: item.orderId, status: 'captured', amountMinor: item.amountMinor, currency: item.currency });
+    assert.deepEqual(result, { replayed: false, quarantined: true });
+    const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit);
+    const body = JSON.parse(String(commit?.init?.body));
+    assert.equal(body.writes.some((w: any) => w.update.name.endsWith('/invoices/inv-bound')), false);
+  }
+});
