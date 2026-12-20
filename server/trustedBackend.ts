@@ -256,11 +256,11 @@ export async function authorizeCommercialReconciliationAdmin(actorUid:string,fir
   }catch(e){await rollback(t);throw e;}
  });
 }
-export interface CommercialOrderProviderEvidence { providerOrderId:string; amountMinor:number; currency:string; receipt:string; notesInvoiceId:string; }
-const commercialEvidenceHash=(e:CommercialOrderProviderEvidence)=>hash(JSON.stringify({providerOrderId:e.providerOrderId,amountMinor:e.amountMinor,currency:e.currency.toUpperCase(),receipt:e.receipt,notesInvoiceId:e.notesInvoiceId}));
+export interface CommercialOrderProviderEvidence { providerOrderId:string; amountMinor:number; currency:string; receipt:string; notesInvoiceId:string; environment:'test'|'live'; }
+const commercialEvidenceHash=(e:CommercialOrderProviderEvidence)=>hash(JSON.stringify({providerOrderId:e.providerOrderId,amountMinor:e.amountMinor,currency:e.currency.toUpperCase(),receipt:e.receipt,notesInvoiceId:e.notesInvoiceId,environment:e.environment}));
 const validateCommercialProviderEvidence=(reservation:any,e:CommercialOrderProviderEvidence)=>{
  if(!e.providerOrderId||e.providerOrderId.length>200||!Number.isInteger(e.amountMinor)||e.amountMinor<=0)throw new Error('Invalid provider order evidence');
- if(e.providerOrderId.trim()!==e.providerOrderId||e.amountMinor!==reservation.amountMinor||String(e.currency||'').toUpperCase()!==String(reservation.currency||'').toUpperCase()||e.receipt!==String(reservation.invoiceId).slice(0,40)||e.notesInvoiceId!==reservation.invoiceId)throw new Error('Provider order evidence does not match the original reservation');
+ if(!['test','live'].includes(e.environment)||e.providerOrderId.trim()!==e.providerOrderId||e.amountMinor!==reservation.amountMinor||String(e.currency||'').toUpperCase()!==String(reservation.currency||'').toUpperCase()||e.receipt!==String(reservation.invoiceId).slice(0,40)||e.notesInvoiceId!==reservation.invoiceId)throw new Error('Provider order evidence does not match the original reservation');
 };
 export async function proposeCommercialOrderReconciliation(input:{actorUid:string;reservationActorUid:string;requestId:string;invoiceId:string;providerEvidence:CommercialOrderProviderEvidence;firebaseIdToken?:string;}){
  return firebaseIdTokenContext.run(input.firebaseIdToken||'',async()=>{
@@ -273,8 +273,8 @@ export async function proposeCommercialOrderReconciliation(input:{actorUid:strin
    validateCommercialProviderEvidence(reservation,input.providerEvidence);
    if(await readTx(nameOf('invoices',input.invoiceId),t))throw new Error('Invoice already exists; reconciliation proposal is not permitted');
    if(await readTx(nameOf('razorpayOrderIndex',hash(input.providerEvidence.providerOrderId)),t))throw new Error('Provider order is already indexed; reconciliation proposal is not permitted');
-   const proposalId=hash(`${reservationId}:${input.providerEvidence.providerOrderId}`),proposalPath=nameOf('commercialOrderReconciliations',proposalId),existing=await readTx(proposalPath,t),evidenceHash=commercialEvidenceHash(input.providerEvidence);
-   if(existing){if(existing.evidenceHash!==evidenceHash||existing.invoiceId!==input.invoiceId||existing.reservationActorUid!==input.reservationActorUid)throw new Error('A different reconciliation proposal already exists');await rollback(t);return {proposalId,status:existing.status,replayed:true};}
+   const proposalId=hash(reservationId),proposalPath=nameOf('commercialOrderReconciliations',proposalId),existing=await readTx(proposalPath,t),evidenceHash=commercialEvidenceHash(input.providerEvidence);
+   if(existing){if(existing.evidenceHash!==evidenceHash||existing.invoiceId!==input.invoiceId||existing.reservationActorUid!==input.reservationActorUid||existing.providerOrderId!==input.providerEvidence.providerOrderId)throw new Error('A different reconciliation proposal already exists');await rollback(t);return {proposalId,status:existing.status,replayed:true};}
    const now=new Date().toISOString(),proposal={id:proposalId,reservationId,reservationActorUid:input.reservationActorUid,actorUid:input.actorUid,requestId:input.requestId,invoiceId:input.invoiceId,providerOrderId:input.providerEvidence.providerOrderId,amountMinor:input.providerEvidence.amountMinor,currency:String(input.providerEvidence.currency).toUpperCase(),receipt:input.providerEvidence.receipt,notesInvoiceId:input.providerEvidence.notesInvoiceId,evidenceHash,status:'pending_approval',proposedAt:now},auditId=hash(`${proposalId}:PROPOSED`);
    await commit(t,[{name:proposalPath,data:proposal},{name:nameOf('auditEvents',auditId),data:{eventId:auditId,action:'COMMERCIAL_ORDER_RECONCILIATION_PROPOSED',actorUid:input.actorUid,actorRole:actor.role,reservationActorUid:input.reservationActorUid,requestId:input.requestId,invoiceId:input.invoiceId,providerOrderId:input.providerEvidence.providerOrderId,evidenceHash,timestamp:now,immutable:true}}]);
    return {proposalId,status:'pending_approval' as const,replayed:false};
@@ -288,13 +288,15 @@ export async function approveCommercialOrderReconciliation(input:{approverUid:st
    const approver=await readTx(nameOf('users',input.approverUid),t);if(!approver||approver.role!=='super_admin')throw new Error('Super admin authorization is required');
    const reservationId=commercialRequestId(input.reservationActorUid,input.requestId),reservationPath=nameOf('commercialOrderRequests',reservationId),reservation=await readTx(reservationPath,t);
    if(!reservation||reservation.requestId!==input.requestId||reservation.invoiceId!==input.invoiceId||reservation.actorUid!==input.reservationActorUid)throw new Error('Original commercial order reservation was not found or did not match');
-   const proposalId=hash(`${reservationId}:${input.providerEvidence.providerOrderId}`),proposalPath=nameOf('commercialOrderReconciliations',proposalId),proposal=await readTx(proposalPath,t);
-   if(reservation.status==='created'&&reservation.providerOrderId===input.providerEvidence.providerOrderId&&proposal?.status==='approved'){await rollback(t);return {invoiceId:input.invoiceId,replayed:true};}
-   if(reservation.status!=='creating')throw new Error('Only a creating reservation can be approved');
-   if(!proposal||proposal.status!=='pending_approval')throw new Error('Pending reconciliation proposal was not found');
+   const proposalId=hash(reservationId),proposalPath=nameOf('commercialOrderReconciliations',proposalId),proposal=await readTx(proposalPath,t);
+   if(!proposal)throw new Error('Pending reconciliation proposal was not found');
    if(proposal.actorUid===input.approverUid)throw new Error('Reconciliation proposer and approver must be different administrators');
    validateCommercialProviderEvidence(reservation,input.providerEvidence);
-   const evidenceHash=commercialEvidenceHash(input.providerEvidence);if(proposal.evidenceHash!==evidenceHash||proposal.providerOrderId!==input.providerEvidence.providerOrderId)throw new Error('Fresh provider evidence does not match the proposed evidence');
+   const evidenceHash=commercialEvidenceHash(input.providerEvidence);
+   if(proposal.evidenceHash!==evidenceHash||proposal.providerOrderId!==input.providerEvidence.providerOrderId)throw new Error('Fresh provider evidence does not match the proposed evidence');
+   if(reservation.status==='created'&&reservation.providerOrderId===input.providerEvidence.providerOrderId&&proposal.status==='approved'&&proposal.approvalEvidenceHash===evidenceHash){await rollback(t);return {invoiceId:input.invoiceId,replayed:true};}
+   if(reservation.status!=='creating')throw new Error('Only a creating reservation can be approved');
+   if(proposal.status!=='pending_approval')throw new Error('Pending reconciliation proposal was not found');
    const invoicePath=nameOf('invoices',input.invoiceId);if(await readTx(invoicePath,t))throw new Error('Invoice already exists outside this reconciliation');
    const indexPath=nameOf('razorpayOrderIndex',hash(input.providerEvidence.providerOrderId));if(await readTx(indexPath,t))throw new Error('Provider order is already indexed');
    const now=new Date().toISOString(),auditId=hash(`${proposalId}:APPROVED`),billingEventId=hash(`${reservation.requestId}:${reservation.actorUid}:COMMERCIAL_INVOICE`);
