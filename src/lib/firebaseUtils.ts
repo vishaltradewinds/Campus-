@@ -1,4 +1,3 @@
-import { auth } from './firebase';
 import { safeErrorCode } from './safeError';
 
 export enum OperationType {
@@ -15,7 +14,7 @@ export interface FirestoreErrorInfo {
   operationType: OperationType;
 }
 
-export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+export function handleFirestoreError(error: unknown, operationType: OperationType, _path: string | null) {
   // Log only an allow-listed machine code; never emit raw messages, UID, email, or document paths.
   const errInfo: FirestoreErrorInfo = {
     errorCode: safeErrorCode(error),
