@@ -1,83 +1,53 @@
 # Firebase administrator identity lifecycle — implementation and assurance status
 
-**Status:** source implementation and unit/failure-path tests added; exact-head CI and end-to-end assurance pending  
-**Scope:** NexusTalent administrator role provisioning, custom-claim synchronization, refresh-token invalidation, and token freshness  
-**Applies to:** `security/payment-integrity`  
-**Production posture:** HOLD — no live Firebase Auth or Firestore operation is authorized by this change
+**Status:** source implementation present; exact-head CI and Production Gate passed; production assurance remains open  
+**Reviewed branch:** `security/payment-integrity`  
+**Verified head:** `6b53a938e61b6ac15826a836671749809585e1e1`  
+**Production posture:** HOLD — no live Firebase Auth, Firestore, IAM, or deployment operation is authorized by this change
 
-## 1. Verified implementation in this branch
+## 1. Implemented in source
 
-The following behaviour is present in the inspected source on the current branch:
+- `proposeUserRoleChange` accepts only `student`, `institution`, and `employer` target roles. The proposer must have the authoritative Firestore `super_admin` role.
+- Proposals use a deterministic request ID and audit record. Reusing a request ID with a different target or role is rejected.
+- Approval requires a different authoritative `super_admin` UID and checks that the target's role has not changed since proposal.
+- Approval records `claims_pending`, looks up the Firebase Auth user by UID, preserves unrelated custom claims, removes legacy `admin` / `superAdmin` claims, writes the controlled `role` claim, enforces the 1,000-byte claims limit, and sets `validSince` to invalidate refresh tokens.
+- Completion is recorded only after Auth synchronization succeeds and Firestore consistency is re-read.
+- Auth synchronization failure leaves the request pending for retry; the operation does not report completion.
+- The legacy `PROVISION_USER_ROLE` action rejects super-admin promotion and demotion before committing a Firestore write. Super-admin lifecycle remains deliberately unsupported.
 
-- `proposeUserRoleChange` accepts only `student`, `institution`, and `employer` target roles; the actor must have the authoritative Firestore `super_admin` role.
-- Proposals are stored in `adminIdentityLifecycleRequests` with a deterministic ID and an immutable audit event. Reusing a request ID with a changed target or role is rejected.
-- `approveUserRoleChange` requires a different authoritative `super_admin` UID from the proposer and checks that the target's role has not changed since proposal.
-- Approval first records the target role and a `claims_pending` lifecycle state. It then resolves the Firebase Auth user by UID, parses existing custom claims, preserves unrelated claims, removes legacy `admin` / `superAdmin` claims, writes the controlled `role` claim, enforces the 1,000-byte custom-claims limit, and sets `validSince` to invalidate refresh tokens.
-- Completion is recorded only after the Auth update succeeds and the Firestore lifecycle state is re-read and checked.
-- If Auth synchronization fails, the operation throws and the lifecycle remains pending rather than being reported as completed. A retry by the same approver can resume a `claims_pending` request.
-- The legacy `PROVISION_USER_ROLE` path rejects super-admin promotion and demotion before a Firestore commit.
+These are source-level findings, not proof of deployed IAM permissions or safe operation against live identities.
 
-These are source-level findings. They do not establish that the deployed workload identity has the required IAM permissions, that any deployed environment is configured correctly, or that a live identity change has been safely exercised.
+## 2. Runtime ID-token verification and revocation
 
-## 2. Important runtime assurance gap — revoked ID tokens
+The Express `verifyFirebaseIdToken` middleware calls Firebase Identity Toolkit `accounts:lookup` on every authenticated request. It does not cache identity results. Firebase validates the supplied ID token and returns `validSince` and `disabled`; the middleware rejects disabled accounts, missing or malformed metadata, and tokens whose `auth_time` is earlier than `validSince`.
 
-The current Express `verifyFirebaseIdToken` middleware now calls Firebase Identity Toolkit `accounts:lookup` for every authenticated request; it does not cache identity results. Firebase validates the supplied ID token and returns the account's `validSince` and `disabled` fields. The middleware decodes the token's `auth_time` only after the Firebase lookup succeeds, then rejects disabled accounts, missing/malformed revocation metadata, and tokens whose `auth_time` is earlier than `validSince`. This avoids a cache hit bypassing a newly applied revocation boundary.
+This is a REST-based revocation-boundary check, not Firebase Admin SDK `verifyIdToken(idToken, true)`. The helper tests cover pre-boundary and at/after-boundary tokens, disabled accounts, and malformed metadata. The exact-head Production Gate also passed its Firestore/Auth emulator authorization workflow. That workflow result is not evidence of a deployed workload identity or a complete end-to-end test of this Express middleware against a real non-production Firebase project.
 
-This is a REST-based revocation-boundary check rather than Firebase Admin SDK `verifyIdToken(idToken, true)`. The comparison follows the documented Identity Toolkit contract that `validSince` is the boundary before which ID tokens are revoked. Unit tests cover pre-boundary, at/after-boundary, disabled-account, and malformed-metadata cases. Full Firebase Auth emulator integration and deployed non-production workload-identity validation remain outstanding.
+The middleware fails closed when Firebase cannot be reached. A Firebase lookup HTTP error is returned as an authentication failure; an unexpected thrown/network error returns service unavailable. No fallback bypass is present.
 
-The middleware fails closed if Firebase cannot be reached or the revocation metadata is absent/invalid. Do not add service-account JSON keys or bypass revocation checks when the Auth service is unavailable.
+## 3. Firestore role authority — important clarification
 
-## 3. Lifecycle policy and failure handling
+The current Firestore rules define `getUserRole()` to use `users/{uid}.role` whenever that user document exists; the token's `role` claim is only a fallback when the user document does not exist. `isSuperAdmin()` therefore checks the stored user document role, not a required custom-claim value.
 
-### Promotion / ordinary role change
+The rules emulator tests explicitly cover a stored-role-only administrator and a stale super-admin token after the stored role has been demoted. The source review must not describe the custom claim as an independent second enforcement layer for `isSuperAdmin()`. The stored Firestore role is authoritative for this rule. This makes the integrity and controlled mutation of `users/{uid}.role` especially important; the legacy super-admin mutation path is blocked, but independent review should assess every other path that can alter this field.
 
-1. Derive the acting UID from a verified Firebase ID token; never accept it from request JSON.
-2. Require an authoritative `super_admin` actor, a request ID, target UID, and a role from the allowlist.
-3. Require a distinct authoritative `super_admin` approver.
-4. Re-read the target and ensure its role still matches the role captured at proposal time.
-5. Resolve the target Firebase Auth user by UID, preserve unrelated custom claims, and update only the controlled role claim.
-6. Record `claims_pending` before external Auth synchronization; mark completed only after successful synchronization and a fresh consistency check.
-7. If Auth synchronization or final persistence fails, do not report success. Keep the request visibly pending for audited retry/reconciliation.
+## 4. Remaining automated and operational assurance
 
-### Super-admin role changes
+The latest exact-head CI and Production Gate passed. Remaining work is not to rerun those same checks; it is to close assurance gaps:
 
-Super-admin promotion and demotion remain disabled in this lifecycle. Do not broaden the role allowlist without a separately approved break-glass and dual-control design.
+- Add end-to-end Express middleware tests for valid, revoked, disabled, malformed, and unavailable Firebase Auth responses.
+- Test final Firestore consistency failure and retry/reconciliation behaviour for the role lifecycle.
+- Validate the complete lifecycle against a dedicated non-production Firebase Auth + Firestore project, using approved workload identity.
+- Verify deployed service account identity, effective IAM bindings, impersonation grants, and key inventory. Confirm least privilege and no long-lived service-account keys.
+- Independently review every privileged route and workload-identity function, including all ways `users/{uid}.role` can change.
+- Confirm alerting and operator procedures for partial Auth/Firestore updates, pending lifecycle requests, and administrator access recovery.
 
-### Demotion / session invalidation
+Do not request or commit credentials. Do not test against production identities.
 
-The current Auth update sets `validSince` as part of the Identity Toolkit account update. This revokes refresh tokens. It does **not**, by itself, prove that every already-issued ID token is rejected by this application's middleware. Runtime revocation checking described in section 2 is still required.
+## 5. Current decision
 
-## 4. Required automated tests
+**IMPLEMENTED IN SOURCE / AUTOMATED GATES PASSED / NOT PRODUCTION VERIFIED.** NT-F02 remains partially verified; NT-F01 production IAM remains unverified. No production Firebase Auth users, claims, refresh tokens, Firestore documents, IAM bindings, or deployment settings were accessed or changed.
 
-Existing tests cover proposal authorization/audit creation, request-ID payload mismatch, distinct proposer/approver, claim preservation, `validSince` update, completed-state persistence, fail-closed legacy super-admin role mutation, Auth lookup failure, malformed/oversized claims, Auth update failure, and retry after transient failure. Token helper tests cover revocation boundaries and disabled/malformed account metadata.
+## 6. Change log
 
-The remaining test work includes:
-
-- Final Firestore consistency failure is visible and safely retryable.
-- End-to-end middleware tests verify revoked/disabled tokens are rejected and no identity cache can bypass a newly applied revocation boundary.
-- Firebase Auth emulator and Firestore emulator integration tests cover the whole lifecycle.
-- Workload-identity-backed non-production validation confirms only the required Auth and Firestore permissions.
-
-## 5. Deployment prerequisites — not performed
-
-Before production enablement, verify:
-
-- Firebase Admin SDK support and project ID for each environment.
-- Deployed workload identity is the intended service account and has only required Firebase Auth user/claim and Firestore permissions.
-- No service-account key is required or stored in the repository.
-- Runtime revoked-token checks are enabled on privileged routes and fail closed on verification-service errors.
-- A documented break-glass procedure and independent approval policy exist.
-- Alerting exists for partial claim/document updates and stale administrator sessions.
-- An independent reviewer approves the exact implementation and test evidence.
-
-Do not request or commit credentials. Do not test against production identities. Use emulator-backed tests and a non-production project only.
-
-## 6. Current decision
-
-**IMPLEMENTED IN SOURCE / NOT PRODUCTION VERIFIED.** The dual-control ordinary-role lifecycle, Firebase custom-claim synchronization, refresh-token invalidation, and per-request `validSince` / disabled-account checks are present in source. Automated unit and failure-path tests have been added; exact-head CI and Production Gate are still pending. Deployed IAM, full Auth/Firestore emulator lifecycle integration, non-production workload-identity validation, and independent security review remain unverified.
-
-NT-F02 remains partially verified; NT-F01 production IAM remains not verified. No production Firebase Auth users, claims, refresh tokens, Firestore documents, IAM bindings, or deployment settings were accessed or changed.
-
-## 7. Change log
-
-- **20 Dec 2026:** Reconciled this document with source, added failure-path tests, and implemented per-request Identity Toolkit revocation-boundary checks using `validSince` and `disabled`. No production changes.
+- **20 Dec 2026:** Recorded exact-head CI #911 and Production Gate #958 as passed. Corrected the description of Firestore role authority and retained production HOLD.
