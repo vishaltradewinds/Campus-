@@ -482,16 +482,34 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
  }
  const offerRecordId=next==='offered'?hash(`offer:${o.id}:${input.requestId}`):undefined;
  const offerRecord=next==='offered'?{id:offerRecordId,opportunityId:o.id,campaignId:o.campaignId,employerId:o.employerId,studentId:o.studentId,institutionId:o.institutionId,role:o.role,salaryLPA:Number(p.meta.offer.salaryLPA),currency:'INR',joiningWindow:o.joiningWindow,terms:String(p.meta.offer.terms||'Standard employer offer terms; subject to candidate acceptance.'),offerLetterUrl:p.meta.offer.offerLetterUrl?String(p.meta.offer.offerLetterUrl):'',status:'issued',issuedAt:now,issuedBy:input.actorUid}:undefined;
+ let acceptedOffer:any=null;
+ if(next==='accepted'){
+   if(!o.offerRecordId)throw new Error('A recorded employer offer is required before acceptance');
+   acceptedOffer=await must('offers',String(o.offerRecordId));
+   if(acceptedOffer.opportunityId!==o.id||acceptedOffer.employerId!==o.employerId||acceptedOffer.studentId!==o.studentId||acceptedOffer.status!=='issued')throw new Error('The recorded offer is not eligible for acceptance');
+ }
+ let joinedOffer:any=null;
+ if(next==='joined'){
+   if(!o.offerRecordId)throw new Error('A recorded accepted offer is required before confirming a join');
+   joinedOffer=await must('offers',String(o.offerRecordId));
+   if(joinedOffer.opportunityId!==o.id||joinedOffer.employerId!==o.employerId||joinedOffer.studentId!==o.studentId||joinedOffer.status!=='accepted')throw new Error('A matching accepted offer is required before confirming a join');
+   if(!Number.isFinite(Number(joinedOffer.salaryLPA))||Number(joinedOffer.salaryLPA)<0)throw new Error('Accepted offer compensation is invalid');
+ }
  const updated={...o,stage:next,assessmentScore:next==='assessment_completed'?assessmentScore:o.assessmentScore,assessmentEvidenceHash:next==='assessment_completed'?hash(String(p.meta.assessmentResponse||'')):o.assessmentEvidenceHash,assessmentTemplateId:next==='assessment_completed'?String(p.meta.assessmentTemplateId||'platform-deterministic'):o.assessmentTemplateId,interviewFeedback:p.meta?.interviewFeedback??o.interviewFeedback,offerLetterUrl:p.meta?.offer?.offerLetterUrl?String(p.meta.offer.offerLetterUrl):o.offerLetterUrl,offerRecordId:offerRecordId||o.offerRecordId,stageUpdatedAt:now,funnelCountedStages:{...(o.funnelCountedStages||{}),...(old!==next&&counted[next]?{[next]:true}:{})}};
  writes.push({name:nameOf('opportunities',o.id),data:updated},{name:nameOf('campaigns',c.id),data:{...c,funnel:f}});
  if(offerRecord)writes.push({name:nameOf('offers',offerRecord.id),data:offerRecord});
+ if(acceptedOffer)writes.push({name:nameOf('offers',acceptedOffer.id),data:{...acceptedOffer,status:'accepted',acceptedAt:now,acceptedBy:input.actorUid}});
  if(next==='joined'){
    const s=await must('students',o.studentId);
-   writes.push({name:nameOf('students',o.studentId),data:{...s,placementStatus:'placed',placedCompany:o.employerName,placedSalaryLPA:o.salaryLPA,availability:'not_currently_available'}});
+   const compensationLpa=Number(joinedOffer.salaryLPA);
+   const firstYearCompensationMinor=Math.round(compensationLpa*10_000_000);
+   const feeRateBps=500;
+   const feeAmountMinor=Math.floor(firstYearCompensationMinor*feeRateBps/10_000);
+   writes.push({name:nameOf('offers',joinedOffer.id),data:{...joinedOffer,status:'joined',joinedAt:now,joinedConfirmedBy:input.actorUid}});
+   writes.push({name:nameOf('students',o.studentId),data:{...s,placementStatus:'placed',placedCompany:o.employerName,placedSalaryLPA:compensationLpa,availability:'not_currently_available'}});
    const successFeeId=hash(`success-fee:${o.id}`); const existingFee=await read('successFees',successFeeId);
    if(!existingFee){
-     const compensationLpa=Number(o.salaryLPA||0); const compensationMinor=Math.max(0,Math.floor(compensationLpa*100000)); const feeAmountMinor=Math.floor(compensationMinor*500/10000);
-     writes.push({name:nameOf('successFees',successFeeId),data:{id:successFeeId,opportunityId:o.id,campaignId:o.campaignId,employerId:o.employerId,studentId:o.studentId,compensationMinor,feeRateBps:500,feeAmountMinor,currency:'INR',status:'earned',earnedAt:now}});
+     writes.push({name:nameOf('successFees',successFeeId),data:{id:successFeeId,opportunityId:o.id,campaignId:o.campaignId,employerId:o.employerId,studentId:o.studentId,joinedAt:now,firstYearCompensationMinor,currency:'INR',feeRateBps,feeAmountMinor,status:'earned',createdAt:now,updatedAt:now}});
    }
  }
  ids.push(o.id,c.id);
