@@ -2,7 +2,7 @@
 
 **Review status:** source inspection completed; infrastructure evidence and independent review pending  
 **Reviewed branch:** `security/payment-integrity`  
-**Reviewed commit:** `ed6222fc81b2ac201f5a6d55ee3943f24191698c`  
+**Reviewed commit:** `d0f98fa257c2c0f8e295bb32daa665c7b3ffd290`  
 **Scope:** Firestore access architecture, privileged server mutations, role enforcement, and Firestore Security Rules. This is not a production IAM inspection or penetration test.
 
 ## NT-F01 — production database privileges
@@ -63,3 +63,10 @@
 ## Release decision
 
 NT-F01 and NT-F02 remain open/not verified for production. This document records source findings only. It does not authorize production changes, manual database edits, merging, or deployment.
+
+## Additional authentication cache hardening (20 Dec 2026)
+
+- The API middleware validates bearer tokens with Firebase Identity Toolkit before caching the verified UID.
+- Previously, a valid token's identity cache entry could remain usable for a fixed five-minute interval even if the token's own `exp` timestamp occurred sooner. The cache now derives its expiry from the token's `exp` claim and caps the cache TTL at five minutes. The claim is used only to shorten the cache lifetime; Firebase Identity Toolkit remains the token-validation authority.
+- Added unit tests for a token expiring inside the cache window, the five-minute maximum, expired tokens, and malformed token payloads. The test is wired into `npm test`.
+- This reduces the local stale-authentication window but does **not** establish immediate Firebase token revocation, disabled-account detection on cache hits, custom-claim lifecycle synchronization, or production identity governance. Those remain open controls requiring separate implementation and operational evidence.
