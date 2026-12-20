@@ -327,7 +327,7 @@ export async function approveCommercialOrderReconciliation(input:{approverUid:st
  });
 }
 
-export async function recordRazorpayWebhook(input:{eventId:string;eventType:string;orderId?:string;paymentId?:string;invoiceId?:string;status:string;amountMinor?:number;currency?:string}){
+export async function recordRazorpayWebhook(input:{eventId:string;eventType:string;orderId?:string;paymentId?:string;invoiceId?:string;refundId?:string;refundAmountMinor?:number;status:string;amountMinor?:number;currency?:string}){
  const t=await begin();try{
   if(!input.eventId||input.eventId.length>200)throw new Error('Invalid webhook event identifier');
   const existing=await readTx(nameOf('billingEvents',input.eventId),t);if(existing){await rollback(t);return {replayed:true,quarantined:existing.status==='quarantined_mismatch'||existing.status==='unmatched'};}
@@ -338,14 +338,22 @@ export async function recordRazorpayWebhook(input:{eventId:string;eventType:stri
   const amount=Number.isInteger(input.amountMinor)?Number(input.amountMinor):0,currency=String(input.currency||'INR').toUpperCase();
   const suppliedInvoiceConflicts=!!input.invoiceId&&!!orderIndex&&input.invoiceId!==orderIndex.invoiceId;
   const matched=!!invoice&&!!input.orderId&&!suppliedInvoiceConflicts&&invoice.provider==='razorpay'&&invoice.providerOrderId===input.orderId&&amount===invoice.amountMinor&&currency===String(invoice.currency||'INR').toUpperCase();
-  const quarantined=!matched;
-  const eventStatus=quarantined?(invoice?'quarantined_mismatch':'unmatched'):input.status;
-  const event={id:input.eventId,eventId:input.eventId,ownerUid:matched?invoice.ownerUid:'',type:input.eventType,provider:'razorpay',orderId:input.orderId||'',paymentId:input.paymentId||'',invoiceId:resolvedInvoiceId,status:eventStatus,reportedStatus:input.status,amountMinor:amount,currency,timestamp:now,immutable:true};
+  const isRefundEvent=input.eventType.startsWith('refund.');
+  const refundAmount=Number.isInteger(input.refundAmountMinor)?Number(input.refundAmountMinor):0;
+  const refundedSoFar=Number(invoice?.refundedAmountMinor||0);
+  const invalidRefund=input.eventType==='refund.processed'&&(!Number.isInteger(input.refundAmountMinor)||refundAmount<=0||!invoice||refundedSoFar+refundAmount>invoice.amountMinor);
+  const quarantined=!matched||invalidRefund;
+  const eventStatus=quarantined?(invoice?'quarantined_mismatch':'unmatched'):input.eventType==='refund.processed'?'refund_processed':input.eventType==='refund.failed'?'refund_failed':input.eventType==='refund.created'?'refund_pending':isRefundEvent?'refund_event':input.status;
+  const event={id:input.eventId,eventId:input.eventId,ownerUid:matched?invoice.ownerUid:'',type:input.eventType,provider:'razorpay',orderId:input.orderId||'',paymentId:input.paymentId||'',refundId:input.refundId||'',refundAmountMinor:isRefundEvent?refundAmount:0,invoiceId:resolvedInvoiceId,status:eventStatus,reportedStatus:input.status,amountMinor:amount,currency,timestamp:now,immutable:true};
   const writes:any[]=[{name:nameOf('billingEvents',input.eventId),data:event}];
-  if(matched){
-   const nextStatus=input.status==='captured'?'paid':input.status==='failed'?'payment_failed':input.status==='refunded'?'refunded':invoice.status;
+  if(matched&&!quarantined&&!isRefundEvent){
+   const nextStatus=input.status==='captured'?'paid':input.status==='failed'?'payment_failed':invoice.status;
    writes.push({name:nameOf('invoices',invoice.id),data:{...invoice,status:nextStatus,lastPaymentId:input.paymentId||invoice.lastPaymentId,lastProviderEventId:input.eventId,updatedAt:now}});
    if(invoice.campaignId){const charge=await readTx(nameOf('campaignCharges',invoice.id),t);if(charge)writes.push({name:nameOf('campaignCharges',invoice.id),data:{...charge,status:nextStatus,updatedAt:now,lastProviderEventId:input.eventId}});}
+  } else if(matched&&!quarantined&&input.eventType==='refund.processed'){
+   const totalRefunded=refundedSoFar+refundAmount,nextStatus=totalRefunded===invoice.amountMinor?'refunded':'partially_refunded';
+   writes.push({name:nameOf('invoices',invoice.id),data:{...invoice,status:nextStatus,refundedAmountMinor:totalRefunded,lastRefundId:input.refundId||invoice.lastRefundId,lastProviderEventId:input.eventId,updatedAt:now}});
+   if(invoice.campaignId){const charge=await readTx(nameOf('campaignCharges',invoice.id),t);if(charge)writes.push({name:nameOf('campaignCharges',invoice.id),data:{...charge,status:nextStatus,refundedAmountMinor:totalRefunded,updatedAt:now,lastProviderEventId:input.eventId}});}
   }
   await commit(t,writes);return {replayed:false,quarantined};
  }catch(e){await rollback(t);throw e;}
