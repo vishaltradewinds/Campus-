@@ -21,11 +21,11 @@ These are source-level findings. They do not establish that the deployed workloa
 
 ## 2. Important runtime assurance gap — revoked ID tokens
 
-The current Express `verifyFirebaseIdToken` middleware uses Firebase Identity Toolkit `accounts:lookup` and caches a verified UID/email identity for up to five minutes (bounded by the token expiry). It does not call Firebase Admin SDK `verifyIdToken(idToken, true)` with `checkRevoked=true`.
+The current Express `verifyFirebaseIdToken` middleware now calls Firebase Identity Toolkit `accounts:lookup` for every authenticated request; it does not cache identity results. Firebase validates the supplied ID token and returns the account's `validSince` and `disabled` fields. The middleware decodes the token's `auth_time` only after the Firebase lookup succeeds, then rejects disabled accounts, missing/malformed revocation metadata, and tokens whose `auth_time` is earlier than `validSince`. This avoids a cache hit bypassing a newly applied revocation boundary.
 
-The identity lifecycle's `validSince` update is intended to revoke refresh tokens, but Firebase documents that already-issued ID tokens can remain usable until their natural expiry unless the backend explicitly checks revocation. Therefore this branch must **not** claim immediate revocation enforcement for already-issued ID tokens. The five-minute identity cache is not a substitute for an authoritative revocation check.
+This is a REST-based revocation-boundary check rather than Firebase Admin SDK `verifyIdToken(idToken, true)`. The comparison follows the documented Identity Toolkit contract that `validSince` is the boundary before which ID tokens are revoked. Unit tests cover pre-boundary, at/after-boundary, disabled-account, and malformed-metadata cases. Full Firebase Auth emulator integration and deployed non-production workload-identity validation remain outstanding.
 
-Before production, implement and test a server-side revocation check for privileged routes (prefer Firebase Admin SDK `verifyIdToken(token, true)` with Application Default Credentials / workload identity), including cache-hit behaviour. Do not add service-account JSON keys or bypass revocation checks when the Auth service is unavailable. Any fail-open behaviour is unacceptable for privileged actions.
+The middleware fails closed if Firebase cannot be reached or the revocation metadata is absent/invalid. Do not add service-account JSON keys or bypass revocation checks when the Auth service is unavailable.
 
 ## 3. Lifecycle policy and failure handling
 
@@ -49,7 +49,7 @@ The current Auth update sets `validSince` as part of the Identity Toolkit accoun
 
 ## 4. Required automated tests
 
-Existing tests cover proposal authorization/audit creation, request-ID payload mismatch, distinct proposer/approver, claim preservation, `validSince` update, completed-state persistence, and fail-closed legacy super-admin role mutation.
+Existing tests cover proposal authorization/audit creation, request-ID payload mismatch, distinct proposer/approver, claim preservation, `validSince` update, completed-state persistence, fail-closed legacy super-admin role mutation, Auth lookup failure, malformed/oversized claims, Auth update failure, and retry after transient failure. Token helper tests cover revocation boundaries and disabled/malformed account metadata.
 
 The remaining test work includes:
 
@@ -59,7 +59,7 @@ The remaining test work includes:
 - Auth update failure leaves the request in `claims_pending` and does not write `completed`.
 - A retry after transient Auth failure can complete the same request without a second approval or duplicate audit event.
 - Final Firestore consistency failure is visible and safely retryable.
-- Runtime middleware rejects revoked/disabled tokens, including cache-hit scenarios, after an approved revocation.
+- End-to-end middleware tests verify revoked/disabled tokens are rejected and no identity cache can bypass a newly applied revocation boundary.
 - Firebase Auth emulator and Firestore emulator integration tests cover the whole lifecycle.
 - Workload-identity-backed non-production validation confirms only the required Auth and Firestore permissions.
 
@@ -79,10 +79,10 @@ Do not request or commit credentials. Do not test against production identities.
 
 ## 6. Current decision
 
-**PARTIALLY IMPLEMENTED / NOT PRODUCTION VERIFIED.** The dual-control ordinary-role lifecycle and Firebase custom-claim synchronization are present in source. Refresh-token invalidation is requested through the Auth account update. However, runtime verification of revoked ID tokens is not implemented in the inspected Express middleware, and deployed IAM, emulator integration, and production configuration remain unverified.
+**IMPLEMENTED IN SOURCE / NOT PRODUCTION VERIFIED.** The dual-control ordinary-role lifecycle, Firebase custom-claim synchronization, refresh-token invalidation, and per-request `validSince` / disabled-account checks are present in source. Automated unit and failure-path tests have been added; exact-head CI and Production Gate are still pending. Deployed IAM, full Auth/Firestore emulator lifecycle integration, non-production workload-identity validation, and independent security review remain unverified.
 
 NT-F02 remains partially verified; NT-F01 production IAM remains not verified. No production Firebase Auth users, claims, refresh tokens, Firestore documents, IAM bindings, or deployment settings were accessed or changed.
 
 ## 7. Change log
 
-- **20 Dec 2026:** Reconciled this document with the current branch source. Replaced the stale “not implemented” description with verified implementation details and explicitly recorded the remaining revoked-ID-token enforcement gap. No production changes.
+- **20 Dec 2026:** Reconciled this document with source, added failure-path tests, and implemented per-request Identity Toolkit revocation-boundary checks using `validSince` and `disabled`. No production changes.
