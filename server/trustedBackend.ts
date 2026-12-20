@@ -247,8 +247,9 @@ export async function completeCommercialOrder(input:CommercialOrderReservationIn
 
 
 
-export async function authorizeCommercialReconciliationAdmin(actorUid:string,firebaseIdToken?:string){
- return firebaseIdTokenContext.run(firebaseIdToken||'',async()=>{
+// Privileged reconciliation uses the server workload identity; caller UID must come from verified Firebase auth.
+export async function authorizeCommercialReconciliationAdmin(actorUid:string){
+ return firebaseIdTokenContext.run('',async()=>{
   const t=await begin();try{
    const actor=await readTx(nameOf('users',actorUid),t);
    if(!actor||actor.role!=='super_admin')throw new Error('Super admin authorization is required');
@@ -281,8 +282,8 @@ export async function proposeCommercialOrderReconciliation(input:{actorUid:strin
   }catch(e){await rollback(t);throw e;}
  });
 }
-export async function approveCommercialOrderReconciliation(input:{approverUid:string;reservationActorUid:string;requestId:string;invoiceId:string;providerEvidence:CommercialOrderProviderEvidence;firebaseIdToken?:string;}){
- return firebaseIdTokenContext.run(input.firebaseIdToken||'',async()=>{
+export async function approveCommercialOrderReconciliation(input:{approverUid:string;reservationActorUid:string;requestId:string;invoiceId:string;providerEvidence:CommercialOrderProviderEvidence;}){
+ return firebaseIdTokenContext.run('',async()=>{
   if(!RE.test(input.requestId)||!RE.test(input.invoiceId)||!RE.test(input.reservationActorUid))throw new Error('Invalid commercial reconciliation identifier');
   const t=await begin();try{
    const approver=await readTx(nameOf('users',input.approverUid),t);if(!approver||approver.role!=='super_admin')throw new Error('Super admin authorization is required');
