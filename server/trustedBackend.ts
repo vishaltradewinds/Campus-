@@ -508,7 +508,10 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
    writes.push({name:nameOf('offers',joinedOffer.id),data:{...joinedOffer,status:'joined',joinedAt:now,joinedConfirmedBy:input.actorUid}});
    writes.push({name:nameOf('students',o.studentId),data:{...s,placementStatus:'placed',placedCompany:o.employerName,placedSalaryLPA:compensationLpa,availability:'not_currently_available'}});
    const successFeeId=hash(`success-fee:${o.id}`); const existingFee=await read('successFees',successFeeId);
-   if(!existingFee){
+   if(existingFee){
+     const existingMatches=Number(existingFee.firstYearCompensationMinor)===firstYearCompensationMinor&&Number(existingFee.feeRateBps)===feeRateBps&&Number(existingFee.feeAmountMinor)===feeAmountMinor&&String(existingFee.currency||'')==='INR';
+     if(!existingMatches)throw new Error('Existing success fee differs from the accepted offer; finance reconciliation is required');
+   }else{
      writes.push({name:nameOf('successFees',successFeeId),data:{id:successFeeId,opportunityId:o.id,campaignId:o.campaignId,employerId:o.employerId,studentId:o.studentId,joinedAt:now,firstYearCompensationMinor,currency:'INR',feeRateBps,feeAmountMinor,status:'earned',createdAt:now,updatedAt:now}});
    }
  }
