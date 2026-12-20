@@ -731,3 +731,20 @@ test('approved commercial reconciliation replay is idempotent and performs no se
  assert.equal(calls.some(c=>c.url.includes(':commit')),false);
 });
 
+
+
+test('legacy role mutation fails closed for super-admin promotion and demotion', async () => {
+  const promotionCalls = installMock({ 'users/admin-1': { role: 'super_admin' }, 'users/target-1': { role: 'student' } });
+  await assert.rejects(() => backend.executeTrustedProfileMutation({
+    actorUid: 'admin-1', requestId: 'role-promote-block-1', action: 'PROVISION_USER_ROLE',
+    payload: { targetUid: 'target-1', targetRole: 'super_admin' }
+  }), /audited Firebase Admin identity lifecycle/);
+  assert.equal(promotionCalls.some(c => c.url.includes(':commit')), false);
+
+  const demotionCalls = installMock({ 'users/admin-1': { role: 'super_admin' }, 'users/target-2': { role: 'super_admin' } });
+  await assert.rejects(() => backend.executeTrustedProfileMutation({
+    actorUid: 'admin-1', requestId: 'role-demote-block-1', action: 'PROVISION_USER_ROLE',
+    payload: { targetUid: 'target-2', targetRole: 'student' }
+  }), /audited Firebase Admin identity lifecycle/);
+  assert.equal(demotionCalls.some(c => c.url.includes(':commit')), false);
+});
