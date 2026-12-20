@@ -43,8 +43,10 @@ Using an approved Razorpay dashboard or provider API credential with the minimum
 
 - Record the provider order ID and evidence in the incident record.
 - Have a second authorized reviewer verify the match against the original reservation values.
-- Use only a reviewed, supported application reconciliation operation to attach the provider order to the existing reservation and issue the invoice/index atomically.
-- If no such application operation is available, leave the reservation unchanged and escalate to engineering. Do not patch Firestore manually.
+- Use the authenticated proposal endpoint `POST /api/commercial/razorpay/reconciliation/propose`. The server performs a read-only Razorpay order lookup and checks the exact provider order ID, amount, currency, receipt and invoice note against the original reservation.
+- A different authenticated `super_admin` must use `POST /api/commercial/razorpay/reconciliation/approve`. The server performs a fresh read-only provider lookup and requires the evidence hash to match the proposal.
+- Approval atomically writes the invoice, provider-order index, completed reservation, billing event, campaign charge (when applicable), and immutable proposal/approval audit events.
+- If the evidence does not match, the proposal is missing, or approval fails, leave the reservation unchanged and escalate. Do not patch Firestore manually.
 
 **B. No provider order is found**
 
@@ -72,17 +74,23 @@ After a supported reconciliation operation:
 
 Payment settlement is separate from order creation. Invoice issuance does not mean the payment was captured. Payment state must be advanced only by a verified, matched provider event; mismatched or unmatched events must remain quarantined.
 
-## Current implementation limitation
+## Current implementation boundary
 
-The current application exposes reservation and completion operations. The completion operation requires an existing `creating` reservation and a provider order ID, but there is no dedicated, audited operator reconciliation/resolution workflow in this change set. Therefore, cases A and B above must stop at engineering escalation until that workflow is implemented and independently tested. This runbook does **not** authorize direct database edits or manual status transitions.
+The application now supports a **matched-existing-order** reconciliation path with two distinct authenticated `super_admin` accounts. The proposer and approver must be different Firebase UIDs. Each endpoint independently verifies the administrator role from the trusted user record. The provider lookup is read-only; the approval endpoint repeats the lookup rather than trusting client-supplied evidence. The accepted evidence is bound to the original reservation by provider order ID, exact amount, currency, receipt and invoice note.
+
+This workflow does **not** resolve a negative provider search, multiple candidate orders, an inconclusive provider response, or a provider order whose receipt/notes do not match the original reservation. Those cases remain blocked and must be escalated to engineering/payments operations. The workflow does not mark an invoice paid; settlement remains controlled by the signed, matched webhook path.
+
+The endpoints do not provide a UI or a separate organization-level dual-control enrollment mechanism. Production use still requires confirmation that two separately controlled administrator identities exist, independent security review, evidence-retention controls and explicit release approval. This runbook does **not** authorize direct database edits or manual status transitions.
 
 ## Required release evidence
 
 Before production use, attach:
 
 - A tested, least-privilege read-only provider lookup procedure.
-- An audited reconciliation operation with dual control and idempotency protections.
-- Tests for provider order found, provider order absent after consistency delay, duplicate candidates, mismatched amount/currency, replay, and concurrent reconciliation.
+- Independent security review of the two-administrator reconciliation operation, transaction behavior and provider lookup scope.
+- Evidence retention/redaction controls and confirmation of two separately controlled administrator identities.
+- Tests for matched provider order, unauthorized proposer/approver, self-approval rejection, mismatched evidence, replay and concurrent reconciliation.
+- A separately designed and reviewed procedure for negative provider searches and multiple/inconclusive candidates.
 - Evidence retention and redaction rules.
 - Named operations owner, approver, escalation path, and response-time target.
 - Independent security review and explicit production release approval.
