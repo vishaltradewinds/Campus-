@@ -108,6 +108,7 @@ async function fetchRazorpayReconciliationEvidence(providerOrderId:string):Promi
  if(!keyId||!keySecret)throw new Error('Dedicated reconciliation provider credentials are not configured');
  const environment=keyId.startsWith('rzp_test_')?'test':keyId.startsWith('rzp_live_')?'live':null;
  if(!environment)throw new Error('Payment provider environment could not be verified');
+ if(environment==='live'&&process.env.RAZORPAY_RECONCILIATION_ALLOW_LIVE!=='true')throw new Error('Live reconciliation is disabled until separately approved');
  const response=await fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(providerOrderId)}`,{method:'GET',headers:{Authorization:`Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`}});
  if(!response.ok)throw new Error('Read-only provider order lookup failed');
  const order=await response.json() as {id?:string;amount?:number;currency?:string;receipt?:string;notes?:{invoiceId?:string}};
