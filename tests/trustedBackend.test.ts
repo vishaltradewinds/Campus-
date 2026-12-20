@@ -423,7 +423,7 @@ test('candidate projection exposes only current verified evidence and excludes e
           contactInfoShared: false,
         },
       },
-      evidenceIds: ['ev-current', 'ev-expired', 'ev-pending'],
+      evidenceIds: ['ev-current', 'ev-expired', 'ev-pending', 'ev-education'],
     },
     'careerEvidence/ev-current': {
       id: 'ev-current', studentId: 'stu-evidence', claimType: 'skill',
@@ -444,6 +444,11 @@ test('candidate projection exposes only current verified evidence and excludes e
       claimKey: 'javascript', claimValue: 'JavaScript', sourceType: 'student_submission',
       status: 'under_review',
     },
+    'careerEvidence/ev-education': {
+      id: 'ev-education', studentId: 'stu-evidence', claimType: 'education',
+      claimKey: 'degree', claimValue: 'Unshared degree record', sourceType: 'institution',
+      status: 'verified', reviewedAt: '2026-10-08T00:00:00.000Z',
+    },
   });
   const result = await backend.provisionCandidateProjection({
     actorUid: 'emp-1', campaignId: 'camp-evidence', studentId: 'stu-evidence',
@@ -461,6 +466,48 @@ test('candidate projection exposes only current verified evidence and excludes e
   assert.deepEqual(verifiedSkills, ['ev-current']);
 });
 
+
+test('candidate projection excludes all evidence when skill consent is disabled', async () => {
+  const calls = installMock({
+    'users/emp-scope': { role: 'employer' },
+    'campaigns/camp-scope': { employerId: 'emp-scope', requirement: { role: 'Analyst' } },
+    'students/stu-scope': {
+      name: 'Candidate',
+      campaignConsents: {
+        'camp-scope': {
+          status: 'approved',
+          employerId: 'emp-scope',
+          skillBenchmarksShared: false,
+          academicDataShared: false,
+          projectReposShared: false,
+          contactInfoShared: false,
+        },
+      },
+      evidenceIds: ['ev-scope-skill', 'ev-scope-education'],
+    },
+    'careerEvidence/ev-scope-skill': {
+      id: 'ev-scope-skill', studentId: 'stu-scope', claimType: 'skill',
+      claimKey: 'sql', claimValue: 'Advanced SQL', sourceType: 'institution',
+      status: 'verified', reviewedAt: '2026-10-08T00:00:00.000Z',
+    },
+    'careerEvidence/ev-scope-education': {
+      id: 'ev-scope-education', studentId: 'stu-scope', claimType: 'education',
+      claimKey: 'degree', claimValue: 'Private degree detail', sourceType: 'institution',
+      status: 'verified', reviewedAt: '2026-10-08T00:00:00.000Z',
+    },
+  });
+  await backend.provisionCandidateProjection({
+    actorUid: 'emp-scope', campaignId: 'camp-scope', studentId: 'stu-scope',
+    requestId: 'projection-scope-001',
+  });
+  const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit);
+  const body = JSON.parse(String(commit?.init?.body));
+  const projectionWrite = body.writes.find((w: any) => w.update.name.includes('/candidateProfiles/'));
+  assert.ok(projectionWrite);
+  const fields = projectionWrite.update.fields;
+  assert.equal(fields.verifiedEvidence, undefined);
+  assert.equal(fields.verifiedSkills, undefined);
+});
 
 test('commercial order reservation is persisted before any provider order can be created', async () => {
   const calls = installMock({
