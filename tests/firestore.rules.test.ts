@@ -141,3 +141,31 @@ test('Career Passport evidence is readable only by its student or super admin an
   await assertFails(setDoc(doc(student.firestore(), 'careerEvidence', 'evidence-2'), { studentId: 'student-evidence', status: 'verified' }));
   await assertFails(updateDoc(doc(student.firestore(), 'careerEvidence', 'evidence-1'), { status: 'verified' }));
 });
+
+
+test('stored super_admin role without token claim cannot use claim-gated privileged rules', async () => {
+  await seed({
+    'users/stored-admin': { role: 'super_admin' },
+    'users/target-user': { role: 'student' },
+    'system/restricted': { value: 'protected' },
+  });
+
+  const storedRoleOnly = testEnv.authenticatedContext('stored-admin').firestore();
+  await assertFails(getDoc(doc(storedRoleOnly, 'system', 'restricted')));
+  await assertFails(updateDoc(doc(storedRoleOnly, 'users', 'target-user'), { role: 'super_admin' }));
+
+  const claimAndStoredRole = roleContext('stored-admin', 'super_admin').firestore();
+  await assertSucceeds(getDoc(doc(claimAndStoredRole, 'system', 'restricted')));
+  await assertSucceeds(updateDoc(doc(claimAndStoredRole, 'users', 'target-user'), { role: 'super_admin' }));
+});
+
+test('stored ordinary role can satisfy hasRole when token role claim is absent', async () => {
+  await seed({
+    'users/stored-employer': { role: 'employer' },
+  });
+  const storedRoleOnly = testEnv.authenticatedContext('stored-employer').firestore();
+  await assertSucceeds(setDoc(doc(storedRoleOnly, 'employers', 'stored-employer'), {
+    id: 'stored-employer',
+    name: 'Stored-role employer',
+  }));
+});
