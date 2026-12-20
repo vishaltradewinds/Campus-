@@ -263,8 +263,9 @@ const validateCommercialProviderEvidence=(reservation:any,e:CommercialOrderProvi
  if(!e.providerOrderId||e.providerOrderId.length>200||!Number.isInteger(e.amountMinor)||e.amountMinor<=0)throw new Error('Invalid provider order evidence');
  if(!['test','live'].includes(e.environment)||e.providerOrderId.trim()!==e.providerOrderId||e.amountMinor!==reservation.amountMinor||String(e.currency||'').toUpperCase()!==String(reservation.currency||'').toUpperCase()||e.receipt!==String(reservation.invoiceId).slice(0,40)||e.notesInvoiceId!==reservation.invoiceId)throw new Error('Provider order evidence does not match the original reservation');
 };
-export async function proposeCommercialOrderReconciliation(input:{actorUid:string;reservationActorUid:string;requestId:string;invoiceId:string;providerEvidence:CommercialOrderProviderEvidence;firebaseIdToken?:string;}){
- return firebaseIdTokenContext.run(input.firebaseIdToken||'',async()=>{
+// Privileged reconciliation writes use the server workload identity; the caller UID must come from verified Firebase authentication.
+export async function proposeCommercialOrderReconciliation(input:{actorUid:string;reservationActorUid:string;requestId:string;invoiceId:string;providerEvidence:CommercialOrderProviderEvidence;}){
+ return firebaseIdTokenContext.run('',async()=>{
   if(!RE.test(input.requestId)||!RE.test(input.invoiceId)||!RE.test(input.reservationActorUid))throw new Error('Invalid commercial reconciliation identifier');
   const t=await begin();try{
    const actor=await readTx(nameOf('users',input.actorUid),t);if(!actor||actor.role!=='super_admin')throw new Error('Super admin authorization is required');
