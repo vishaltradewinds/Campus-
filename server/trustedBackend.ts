@@ -172,6 +172,74 @@ export async function executeTrustedProfileMutation(input:TrustedProfileMutation
  });
 }
 
+
+async function firebaseWorkloadAccessToken():Promise<string>{
+ if(process.env.GOOGLE_OAUTH_ACCESS_TOKEN)return process.env.GOOGLE_OAUTH_ACCESS_TOKEN;
+ const r=await fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',{headers:{'Metadata-Flavor':'Google'}});
+ if(!r.ok)throw new Error('Firebase Admin workload identity is unavailable');
+ const d=await r.json() as {access_token?:string};if(!d.access_token)throw new Error('Firebase Admin workload identity token was not returned');return d.access_token;
+}
+async function syncFirebaseAuthRoleClaim(uid:string,role:string){
+ if(!PROJECT_ID)throw new Error('FIREBASE_PROJECT_ID is required for Firebase Admin identity lifecycle');
+ const accessToken=await firebaseWorkloadAccessToken(),base='https://identitytoolkit.googleapis.com/v1/projects/'+encodeURIComponent(PROJECT_ID)+'/accounts:';
+ const lookup=await fetch(base+'lookup',{method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},body:JSON.stringify({localId:[uid]})});
+ if(!lookup.ok)throw new Error('Firebase Auth account lookup failed; identity change remains pending');
+ const found=await lookup.json() as {users?:Array<{localId?:string;customAttributes?:string}>};
+ const user=found.users?.find(x=>x.localId===uid);if(!user)throw new Error('Firebase Auth target account was not found; identity change remains pending');
+ let claims:Record<string,unknown>={};
+ if(user.customAttributes){try{const parsed=JSON.parse(user.customAttributes);if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new Error();claims=parsed;}catch{throw new Error('Existing Firebase custom claims are not valid JSON; identity change remains pending');}}
+ delete claims.admin;delete claims.superAdmin;claims.role=role;
+ const serialized=JSON.stringify(claims);if(Buffer.byteLength(serialized,'utf8')>1000)throw new Error('Firebase custom claims exceed the 1000-byte limit');
+ const updated=await fetch(base+'update',{method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},body:JSON.stringify({localId:uid,customAttributes:serialized,validSince:String(Math.floor(Date.now()/1000))})});
+ if(!updated.ok)throw new Error('Firebase Auth claims update or refresh-token revocation failed; identity change remains pending');
+}
+export async function proposeUserRoleChange(input:{actorUid:string;requestId:string;targetUid:string;targetRole:'student'|'institution'|'employer'}){
+ return firebaseIdTokenContext.run('',async()=>{
+  if(!RE.test(input.requestId)||!RE.test(input.targetUid)||!['student','institution','employer'].includes(input.targetRole))throw new Error('Invalid identity lifecycle request');
+  const t=await begin();try{
+   const actor=await readTx(nameOf('users',input.actorUid),t),target=await readTx(nameOf('users',input.targetUid),t);
+   if(!actor||actor.role!=='super_admin')throw new Error('Super admin authorization is required');
+   if(!target)throw new Error('Target user was not found');
+   if(target.role==='super_admin')throw new Error('Super-admin role changes remain disabled');
+   const id=hash([input.actorUid,input.requestId,input.targetUid,input.targetRole].join(':')),path=nameOf('adminIdentityLifecycleRequests',id),existing=await readTx(path,t);
+   if(existing){if(existing.actorUid!==input.actorUid||existing.targetUid!==input.targetUid||existing.targetRole!==input.targetRole||existing.requestId!==input.requestId)throw new Error('Identity lifecycle request ID was already used');await rollback(t);return {requestId:id,status:existing.status,replayed:true};}
+   const now=new Date().toISOString(),eventId=hash(id+':PROPOSED');
+   await commit(t,[{name:path,data:{id,actorUid:input.actorUid,requestId:input.requestId,targetUid:input.targetUid,previousRole:target.role,targetRole:input.targetRole,status:'pending_approval',createdAt:now}},{name:nameOf('auditEvents',eventId),data:{eventId,action:'USER_ROLE_CHANGE_PROPOSED',actorUid:input.actorUid,targetUid:input.targetUid,previousRole:target.role,targetRole:input.targetRole,timestamp:now,immutable:true}}]);
+   return {requestId:id,status:'pending_approval' as const,replayed:false};
+  }catch(e){await rollback(t);throw e;}
+ });
+}
+export async function approveUserRoleChange(input:{approverUid:string;requestId:string}){
+ return firebaseIdTokenContext.run('',async()=>{
+  if(!RE.test(input.requestId))throw new Error('Invalid identity lifecycle request ID');
+  const t=await begin();let proposal:any,target:any;
+  try{
+   const approver=await readTx(nameOf('users',input.approverUid),t);
+   if(!approver||approver.role!=='super_admin')throw new Error('Super admin authorization is required');
+   const path=nameOf('adminIdentityLifecycleRequests',input.requestId);proposal=await readTx(path,t);
+   if(!proposal)throw new Error('Identity lifecycle proposal was not found');
+   if(proposal.actorUid===input.approverUid)throw new Error('Identity proposer and approver must be different administrators');
+   if(proposal.status==='completed'){await rollback(t);return {requestId:input.requestId,status:'completed' as const,replayed:true};}
+   if(proposal.status==='pending_approval'){
+    target=await readTx(nameOf('users',proposal.targetUid),t);
+    if(!target||target.role!==proposal.previousRole)throw new Error('Target role changed after proposal; create a new request');
+    if(target.role==='super_admin'||!['student','institution','employer'].includes(proposal.targetRole))throw new Error('Super-admin role changes remain disabled');
+    const now=new Date().toISOString(),eventId=hash(input.requestId+':APPROVED');
+    await commit(t,[{name:nameOf('users',proposal.targetUid),data:{...target,role:proposal.targetRole,updatedAt:now,identityClaimsStatus:'pending'}},{name:path,data:{...proposal,status:'claims_pending',approverUid:input.approverUid,approvedAt:now}},{name:nameOf('auditEvents',eventId),data:{eventId,action:'USER_ROLE_CHANGE_APPROVED',actorUid:input.approverUid,proposedBy:proposal.actorUid,targetUid:proposal.targetUid,previousRole:proposal.previousRole,targetRole:proposal.targetRole,timestamp:now,immutable:true}}]);
+   }else if(proposal.status!=='claims_pending'||proposal.approverUid!==input.approverUid)throw new Error('Identity lifecycle proposal is not awaiting this approver');
+   await rollback(t);
+  }catch(e){await rollback(t);throw e;}
+  await syncFirebaseAuthRoleClaim(proposal.targetUid,proposal.targetRole);
+  const finish=await begin();try{
+   const path=nameOf('adminIdentityLifecycleRequests',input.requestId),latest=await readTx(path,finish),latestUser=await readTx(nameOf('users',proposal.targetUid),finish);
+   if(!latest||latest.status!=='claims_pending'||latest.approverUid!==input.approverUid||!latestUser||latestUser.role!==proposal.targetRole)throw new Error('Identity lifecycle state changed during Firebase Auth synchronization');
+   const now=new Date().toISOString(),eventId=hash(input.requestId+':COMPLETED');
+   await commit(finish,[{name:path,data:{...latest,status:'completed',completedAt:now}},{name:nameOf('users',proposal.targetUid),data:{...latestUser,identityClaimsStatus:'synchronized',identityClaimsUpdatedAt:now}},{name:nameOf('auditEvents',eventId),data:{eventId,action:'USER_ROLE_CHANGE_COMPLETED',actorUid:input.approverUid,proposedBy:proposal.actorUid,targetUid:proposal.targetUid,targetRole:proposal.targetRole,timestamp:now,immutable:true}}]);
+   return {requestId:input.requestId,status:'completed' as const,replayed:false};
+  }catch(e){await rollback(finish);throw e;}
+ });
+}
+
 export async function submitCareerEvidence(input:CareerEvidenceRequest & {firebaseIdToken?:string}):Promise<{evidenceId:string;replayed:boolean}>{
  return firebaseIdTokenContext.run(input.firebaseIdToken || '', async()=>{ 
   if(!RE.test(input.requestId)||!RE.test(input.evidenceId)) throw new Error('Invalid request or evidence identifier');
