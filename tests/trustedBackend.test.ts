@@ -158,7 +158,8 @@ test('candidate stage transitions reject illegal jumps and require role-appropri
 test('joining is the placement outcome; accepting an offer does not mark the student placed', async () => {
   const calls = installMock({
     'users/stu-1': { role: 'student' },
-    'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'offered' },
+    'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'offered', offerRecordId: 'offer-accept-1' },
+    'offers/offer-accept-1': { id: 'offer-accept-1', opportunityId: 'opp-1', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 8, status: 'issued' },
     'campaigns/camp-1': { id: 'camp-1', funnel: {} },
     'students/stu-1': { placementStatus: 'in_process' },
   });
@@ -196,12 +197,12 @@ test('canonical recruitment transition matrix accepts every permitted edge', asy
       [`users/${actorUid}`]: { role: actorUid.startsWith('stu-') ? 'student' : 'employer' },
       'opportunities/opp-matrix': {
         id: 'opp-matrix', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1',
-        campaignId: 'camp-1', stage: from, ...(payload.nextStage === 'joined' ? { offerRecordId: 'offer-matrix' } : {}),
+        campaignId: 'camp-1', stage: from, ...(['accepted','joined'].includes(payload.nextStage) ? { offerRecordId: 'offer-matrix' } : {}),
       },
       'campaigns/camp-1': { id: 'camp-1', funnel: {} },
-      ...(payload.nextStage === 'joined' ? {
-        'students/stu-1': { placementStatus: 'in_process' },
-        'offers/offer-matrix': { id: 'offer-matrix', opportunityId: 'opp-matrix', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 8, status: 'accepted' },
+      ...(['accepted','joined'].includes(payload.nextStage) ? {
+        ...(payload.nextStage === 'joined' ? { 'students/stu-1': { placementStatus: 'in_process' } } : {}),
+        'offers/offer-matrix': { id: 'offer-matrix', opportunityId: 'opp-matrix', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 8, status: payload.nextStage === 'joined' ? 'accepted' : 'issued' },
       } : {}),
     });
     await assert.doesNotReject(() => backend.executeRecruitmentTransition({
