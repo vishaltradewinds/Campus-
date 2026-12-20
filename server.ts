@@ -7,7 +7,7 @@ import { quoteHiringCampaign } from "./src/lib/commercial";
 import { razorpayWebhookDigest, verifyRazorpayWebhookSignature } from "./src/lib/paymentSecurity";
 import { z } from "zod";
 import { parseMatchInsightsJson } from "./src/lib/matchInsights";
-import { provisionCandidateProjection, executeRecruitmentTransition, executeTrustedProfileMutation, submitCareerEvidence, reserveCommercialOrder, completeCommercialOrder, authorizeCommercialCampaign, recordRazorpayWebhook, type RecruitmentTransitionAction, type TrustedProfileMutationAction } from "./server/trustedBackend";
+import { provisionCandidateProjection, executeRecruitmentTransition, executeTrustedProfileMutation, submitCareerEvidence, reserveCommercialOrder, completeCommercialOrder, proposeCommercialOrderReconciliation, approveCommercialOrderReconciliation, authorizeCommercialCampaign, recordRazorpayWebhook, type CommercialOrderProviderEvidence, type RecruitmentTransitionAction, type TrustedProfileMutationAction } from "./server/trustedBackend";
 import { applyBaselineSecurityHeaders } from "./server/securityHeaders";
 import { safeErrorCode } from "./src/lib/safeError";
 
@@ -101,6 +101,33 @@ app.post("/api/commercial/razorpay/order", rateLimit, verifyFirebaseIdToken, asy
   console.error('Commercial order creation failed');
   return res.status(500).json({error:"Commercial order could not be created; do not retry with a new requestId until reconciled"});
  }
+});
+
+async function fetchRazorpayReconciliationEvidence(providerOrderId:string):Promise<CommercialOrderProviderEvidence>{
+ const keyId=process.env.RAZORPAY_KEY_ID,keySecret=process.env.RAZORPAY_KEY_SECRET;
+ if(!keyId||!keySecret)throw new Error('Payment provider is not configured');
+ const response=await fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(providerOrderId)}`,{method:'GET',headers:{Authorization:`Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`}});
+ if(!response.ok)throw new Error('Read-only provider order lookup failed');
+ const order=await response.json() as {id?:string;amount?:number;currency?:string;receipt?:string;notes?:{invoiceId?:string}};
+ if(!order.id||!Number.isInteger(order.amount)||!order.currency||!order.receipt||!order.notes?.invoiceId)throw new Error('Provider order lookup returned incomplete reconciliation evidence');
+ return {providerOrderId:order.id,amountMinor:Number(order.amount),currency:String(order.currency),receipt:String(order.receipt),notesInvoiceId:String(order.notes.invoiceId)};
+}
+const reconciliationRequestSchema=z.object({reservationActorUid:z.string().min(1).max(200),requestId:z.string().regex(/^[A-Za-z0-9._:-]{8,128}$/),invoiceId:z.string().min(1).max(200),providerOrderId:z.string().min(1).max(200)});
+app.post("/api/commercial/razorpay/reconciliation/propose",rateLimit,verifyFirebaseIdToken,async(req,res)=>{
+ const parsed=reconciliationRequestSchema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:"A reservation owner, original requestId, invoiceId and providerOrderId are required"});
+ const identity=res.locals.identity as VerifiedIdentity;
+ try{const providerEvidence=await fetchRazorpayReconciliationEvidence(parsed.data.providerOrderId);
+  const result=await proposeCommercialOrderReconciliation({actorUid:identity.uid,reservationActorUid:parsed.data.reservationActorUid,requestId:parsed.data.requestId,invoiceId:parsed.data.invoiceId,providerEvidence,firebaseIdToken:res.locals.firebaseIdToken as string});
+  return res.status(result.replayed?200:202).json({success:true,...result});
+ }catch(error){const message=String(error);if(message.includes('authorization'))return res.status(403).json({error:"Reconciliation proposal is not authorized"});if(message.includes('not found')||message.includes('does not match')||message.includes('already'))return res.status(409).json({error:"Provider evidence or reservation did not pass reconciliation checks"});console.error('Commercial reconciliation proposal failed',safeErrorCode(error));return res.status(502).json({error:"Reconciliation proposal could not be recorded"});}
+});
+app.post("/api/commercial/razorpay/reconciliation/approve",rateLimit,verifyFirebaseIdToken,async(req,res)=>{
+ const parsed=reconciliationRequestSchema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:"A reservation owner, original requestId, invoiceId and providerOrderId are required"});
+ const identity=res.locals.identity as VerifiedIdentity;
+ try{const providerEvidence=await fetchRazorpayReconciliationEvidence(parsed.data.providerOrderId);
+  const result=await approveCommercialOrderReconciliation({approverUid:identity.uid,reservationActorUid:parsed.data.reservationActorUid,requestId:parsed.data.requestId,invoiceId:parsed.data.invoiceId,providerEvidence,firebaseIdToken:res.locals.firebaseIdToken as string});
+  return res.status(200).json({success:true,...result});
+ }catch(error){const message=String(error);if(message.includes('authorization')||message.includes('different administrators'))return res.status(403).json({error:"Independent reconciliation approval is not authorized"});if(message.includes('not found')||message.includes('does not match')||message.includes('already')||message.includes('creating'))return res.status(409).json({error:"Reconciliation approval did not pass reservation or provider evidence checks"});console.error('Commercial reconciliation approval failed',safeErrorCode(error));return res.status(502).json({error:"Reconciliation approval could not be completed"});}
 });
 app.post("/api/commercial/razorpay/webhook", async (req, res) => {
  const secret=process.env.RAZORPAY_WEBHOOK_SECRET; if(!secret)return res.status(503).send("Webhook secret not configured");
