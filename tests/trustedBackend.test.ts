@@ -998,7 +998,7 @@ test('identity lifecycle keeps claims_pending after Auth update failure and allo
   const requestId = crypto.createHash('sha256').update('admin-1:role-retry-after-auth-failure').digest('hex');
   const docs = {
     'users/admin-2': { role: 'super_admin' },
-    'users/target-1': { role: 'employer', identityClaimsStatus: 'pending' },
+    'users/target-1': { role: 'institution', identityClaimsStatus: 'pending' },
     [`adminIdentityLifecycleRequests/${requestId}`]: {
       id: requestId, actorUid: 'admin-1', approverUid: 'admin-2', targetUid: 'target-1',
       previousRole: 'student', targetRole: 'institution', status: 'claims_pending'
