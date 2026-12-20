@@ -193,6 +193,15 @@ export async function submitCareerEvidence(input:CareerEvidenceRequest & {fireba
 
 
 
+export async function authorizeEmployerDemandParsing(actorUid:string,firebaseIdToken?:string):Promise<{authorized:true}>{
+ return firebaseIdTokenContext.run(firebaseIdToken||'',async()=>{
+  const t=await begin();try{
+   const actor=await readTx(nameOf('users',actorUid),t);
+   if(!actor||actor.role!=='employer')throw new Error('Only an employer can parse hiring demand');
+   await rollback(t);return {authorized:true};
+  }catch(error){await rollback(t);throw error;}
+ });
+}
 export async function authorizeCommercialCampaign(actorUid:string,campaignId:string,firebaseIdToken?:string){
  return firebaseIdTokenContext.run(firebaseIdToken||'',async()=>{ const t=await begin(); try{ const actor=await readTx(nameOf('users',actorUid),t); const campaign=await readTx(nameOf('campaigns',campaignId),t); if(!actor||actor.role!=='employer')throw new Error('Only an employer can purchase a hiring campaign'); if(!campaign)throw new Error('Campaign was not found'); if(campaign.employerId!==actorUid)throw new Error('Employer is not authorized for this campaign'); await rollback(t); return {campaignId}; }catch(e){await rollback(t);throw e;} });
 }
