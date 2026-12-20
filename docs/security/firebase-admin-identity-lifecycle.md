@@ -1,85 +1,88 @@
-# Firebase administrator identity lifecycle — implementation gate
+# Firebase administrator identity lifecycle — implementation and assurance status
 
-**Status:** design and source gap documented; production integration intentionally not enabled  
-**Scope:** NexusTalent administrator role provisioning, custom-claim synchronization, revocation, and token freshness  
+**Status:** partial implementation present; runtime revocation enforcement and end-to-end assurance remain open  
+**Scope:** NexusTalent administrator role provisioning, custom-claim synchronization, refresh-token invalidation, and token freshness  
 **Applies to:** `security/payment-integrity`  
 **Production posture:** HOLD — no live Firebase Auth or Firestore operation is authorized by this change
 
-## 1. Verified source gap
+## 1. Verified implementation in this branch
 
-The current trusted profile mutation path handles `PROVISION_USER_ROLE` by updating `users/{uid}.role`. The Firestore rules' `isSuperAdmin()` predicate separately requires the Firebase ID token claim `role == 'super_admin'`. The inspected repository does not contain an authoritative `setCustomUserClaims` implementation or a complete Firebase Auth user disable/revoke lifecycle.
+The following behaviour is present in the inspected source on the current branch:
 
-Consequently, changing the stored role alone does not synchronize the token claim. This can cause an administrator promotion to be ineffective for claim-gated Firestore operations, and a demotion may leave already-issued tokens carrying a privileged claim until their expiry or revocation is enforced. This is an assurance and lifecycle gap; it is not evidence that an unauthenticated user can self-promote.
+- `proposeUserRoleChange` accepts only `student`, `institution`, and `employer` target roles; the actor must have the authoritative Firestore `super_admin` role.
+- Proposals are stored in `adminIdentityLifecycleRequests` with a deterministic ID and an immutable audit event. Reusing a request ID with a changed target or role is rejected.
+- `approveUserRoleChange` requires a different authoritative `super_admin` UID from the proposer and checks that the target's role has not changed since proposal.
+- Approval first records the target role and a `claims_pending` lifecycle state. It then resolves the Firebase Auth user by UID, parses existing custom claims, preserves unrelated claims, removes legacy `admin` / `superAdmin` claims, writes the controlled `role` claim, enforces the 1,000-byte custom-claims limit, and sets `validSince` to invalidate refresh tokens.
+- Completion is recorded only after the Auth update succeeds and the Firestore lifecycle state is re-read and checked.
+- If Auth synchronization fails, the operation throws and the lifecycle remains pending rather than being reported as completed. A retry by the same approver can resume a `claims_pending` request.
+- The legacy `PROVISION_USER_ROLE` path rejects super-admin promotion and demotion before a Firestore commit.
 
-## 2. Required authoritative lifecycle
+These are source-level findings. They do not establish that the deployed workload identity has the required IAM permissions, that any deployed environment is configured correctly, or that a live identity change has been safely exercised.
 
-All administrator changes must go through one server-side identity lifecycle service. No browser/client may write privileged role fields or custom claims.
+## 2. Important runtime assurance gap — revoked ID tokens
 
-### Promotion
+The current Express `verifyFirebaseIdToken` middleware uses Firebase Identity Toolkit `accounts:lookup` and caches a verified UID/email identity for up to five minutes (bounded by the token expiry). It does not call Firebase Admin SDK `verifyIdToken(idToken, true)` with `checkRevoked=true`.
 
-1. Authenticate the acting administrator and verify the actor's current authoritative admin status.
-2. Require a distinct request ID, target UID, requested role, reason/ticket reference, and immutable audit event.
-3. Require independent approval for granting `super_admin`; proposer and approver must be different UIDs.
-4. Resolve the target Firebase Auth user by UID; do not accept email as the identity key.
-5. Apply only the controlled `role` custom claim while preserving unrelated claims and enforcing Firebase's custom-claims size limit.
-6. Update the authoritative `users/{uid}.role` record and record before/after role, actor, approver, timestamp, request ID, and result.
-7. If either system update fails, mark the operation incomplete and fail closed. Do not report success; reconcile the two stores through an audited retry workflow.
-8. Require the target to refresh its ID token before role-dependent actions; verify the resulting claim server-side.
+The identity lifecycle's `validSince` update is intended to revoke refresh tokens, but Firebase documents that already-issued ID tokens can remain usable until their natural expiry unless the backend explicitly checks revocation. Therefore this branch must **not** claim immediate revocation enforcement for already-issued ID tokens. The five-minute identity cache is not a substitute for an authoritative revocation check.
 
-### Demotion and revocation
+Before production, implement and test a server-side revocation check for privileged routes (prefer Firebase Admin SDK `verifyIdToken(token, true)` with Application Default Credentials / workload identity), including cache-hit behaviour. Do not add service-account JSON keys or bypass revocation checks when the Auth service is unavailable. Any fail-open behaviour is unacceptable for privileged actions.
 
-1. Authenticate and authorize the actor; require distinct approval for super-admin revocation unless a documented emergency break-glass procedure is invoked.
-2. Remove or downgrade the target's `role` custom claim first, using the Firebase Admin SDK and the authoritative target UID.
-3. Revoke refresh tokens for immediate session invalidation where required.
-4. Update the authoritative user role and record the revocation audit event.
-5. Verify a newly issued token no longer carries the privileged claim and that privileged Firestore rules reject it.
-6. If any step fails, keep the target blocked from privileged application operations and raise a reconciliation alert. Do not silently restore the old claim.
+## 3. Lifecycle policy and failure handling
 
-### Runtime enforcement
+### Promotion / ordinary role change
 
-- Privileged server routes must derive actor UID from a verified Firebase ID token, never from request JSON.
-- Privileged authorization must use one authoritative role source and explicitly check current status; stored role and token claims must not drift silently.
-- Sensitive operations using workload identity must independently enforce actor authorization because workload identity bypasses Firestore Security Rules.
-- Token caches must never outlive token `exp`; cache entries must be invalidated on revocation or kept short enough for the documented revocation SLA.
-- Log only safe event identifiers and outcome codes; never log ID tokens, refresh tokens, service-account credentials, or full user records.
+1. Derive the acting UID from a verified Firebase ID token; never accept it from request JSON.
+2. Require an authoritative `super_admin` actor, a request ID, target UID, and a role from the allowlist.
+3. Require a distinct authoritative `super_admin` approver.
+4. Re-read the target and ensure its role still matches the role captured at proposal time.
+5. Resolve the target Firebase Auth user by UID, preserve unrelated custom claims, and update only the controlled role claim.
+6. Record `claims_pending` before external Auth synchronization; mark completed only after successful synchronization and a fresh consistency check.
+7. If Auth synchronization or final persistence fails, do not report success. Keep the request visibly pending for audited retry/reconciliation.
 
-## 3. Required implementation and acceptance tests
+### Super-admin role changes
 
-The future integration must use Firebase Admin SDK initialized with Application Default Credentials / the platform workload identity. Do not add a service-account JSON key or long-lived private key.
+Super-admin promotion and demotion remain disabled in this lifecycle. Do not broaden the role allowlist without a separately approved break-glass and dual-control design.
 
-Required automated tests:
+### Demotion / session invalidation
 
-- Promotion grants only the intended role claim and preserves unrelated custom claims.
-- Ordinary users cannot promote themselves or others.
-- Employer, institution, and student actors cannot provision or revoke administrators.
-- Stored `super_admin` without a valid `super_admin` token claim cannot perform claim-gated privileged writes.
-- A valid admin can provision only within the approved role policy.
-- Super-admin promotion requires two distinct authorized identities.
-- Demotion removes the claim and revokes refresh tokens.
-- Revoked/disabled users are denied after revocation, including cache-hit scenarios within the stated SLA.
-- Firestore role and custom claims remain synchronized after success; partial failure creates a visible, non-success reconciliation state.
-- Replay of the same request is idempotent; reuse with changed payload is rejected.
-- Audit records are immutable and attributable to actor, approver, target, request, and outcome.
-- End-to-end tests exercise Firebase Auth emulator and Firestore emulator together, plus workload-identity paths.
+The current Auth update sets `validSince` as part of the Identity Toolkit account update. This revokes refresh tokens. It does **not**, by itself, prove that every already-issued ID token is rejected by this application's middleware. Runtime revocation checking described in section 2 is still required.
 
-## 4. Deployment prerequisites (not performed)
+## 4. Required automated tests
 
-Before integration can be enabled, verify:
+Existing tests cover proposal authorization/audit creation, request-ID payload mismatch, distinct proposer/approver, claim preservation, `validSince` update, completed-state persistence, and fail-closed legacy super-admin role mutation.
+
+The remaining test work includes:
+
+- Auth account lookup failure leaves the lifecycle pending.
+- Malformed existing custom-claims JSON fails closed and performs no Auth update.
+- Claims exceeding 1,000 bytes fail closed and perform no Auth update.
+- Auth update failure leaves the request in `claims_pending` and does not write `completed`.
+- A retry after transient Auth failure can complete the same request without a second approval or duplicate audit event.
+- Final Firestore consistency failure is visible and safely retryable.
+- Runtime middleware rejects revoked/disabled tokens, including cache-hit scenarios, after an approved revocation.
+- Firebase Auth emulator and Firestore emulator integration tests cover the whole lifecycle.
+- Workload-identity-backed non-production validation confirms only the required Auth and Firestore permissions.
+
+## 5. Deployment prerequisites — not performed
+
+Before production enablement, verify:
 
 - Firebase Admin SDK support and project ID for each environment.
-- The deployed workload identity is the intended service account and has only required Firebase Auth user/claim and Firestore permissions.
+- Deployed workload identity is the intended service account and has only required Firebase Auth user/claim and Firestore permissions.
 - No service-account key is required or stored in the repository.
+- Runtime revoked-token checks are enabled on privileged routes and fail closed on verification-service errors.
 - A documented break-glass procedure and independent approval policy exist.
 - Alerting exists for partial claim/document updates and stale administrator sessions.
 - An independent reviewer approves the exact implementation and test evidence.
 
 Do not request or commit credentials. Do not test against production identities. Use emulator-backed tests and a non-production project only.
 
-## 5. Current decision
+## 6. Current decision
 
-**NOT IMPLEMENTED / NOT VERIFIED.** This document is a controlled implementation specification, not an operational administrator management feature. The existing role mutation must not be represented as complete Firebase custom-claim provisioning or revocation. NT-F02 remains partially verified; NT-F01 production IAM remains not verified. No production Firebase Auth users, claims, refresh tokens, Firestore documents, IAM bindings, or deployment settings were accessed or changed.
+**PARTIALLY IMPLEMENTED / NOT PRODUCTION VERIFIED.** The dual-control ordinary-role lifecycle and Firebase custom-claim synchronization are present in source. Refresh-token invalidation is requested through the Auth account update. However, runtime verification of revoked ID tokens is not implemented in the inspected Express middleware, and deployed IAM, emulator integration, and production configuration remain unverified.
 
+NT-F02 remains partially verified; NT-F01 production IAM remains not verified. No production Firebase Auth users, claims, refresh tokens, Firestore documents, IAM bindings, or deployment settings were accessed or changed.
 
-## Legacy-path containment update (20 Dec 2026)
+## 7. Change log
 
-The existing `PROVISION_USER_ROLE` action now rejects both super-admin promotion and demotion before any Firestore commit. This is an interim fail-closed containment guard, not the authoritative lifecycle described above. Automated regression tests cover both directions and verify no commit is issued. Gate #920 passed on exact commit `43df1dc39d5f844d7e0a481a7231a0a3c818cf31`. The complete Admin SDK claim synchronization, two-person lifecycle, refresh-token revocation, partial-failure reconciliation, and production identity governance remain **NOT IMPLEMENTED / NOT VERIFIED**. No production Firebase identity was modified.
+- **20 Dec 2026:** Reconciled this document with the current branch source. Replaced the stale “not implemented” description with verified implementation details and explicitly recorded the remaining revoked-ID-token enforcement gap. No production changes.
