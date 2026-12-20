@@ -185,6 +185,13 @@ test('stale super_admin token loses access immediately after authoritative role 
   await assertFails(getDoc(doc(staleAdminToken, 'system', 'restricted-after-demotion')));
 });
 
+test('users cannot forge role or Firebase identity synchronization status', async () => {
+  await seed({ 'users/self-role': { role: 'student', identityClaimsStatus: 'pending' } });
+  const self = testEnv.authenticatedContext('self-role', { role: 'student' }).firestore();
+  await assertFails(updateDoc(doc(self, 'users', 'self-role'), { role: 'employer' }));
+  await assertFails(updateDoc(doc(self, 'users', 'self-role'), { identityClaimsStatus: 'synchronized' }));
+});
+
 test('stored ordinary role can satisfy hasRole when token role claim is absent', async () => {
   await seed({
     'users/stored-employer': { role: 'employer' },
