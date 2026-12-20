@@ -1,45 +1,3 @@
-
-test('commercial reconciliation proposal is super-admin only and records evidence hash', async () => {
- const { createHash } = await import('node:crypto');
- const requestId='payment-reconcile-001',reservationActorUid='employer-pay',invoiceId='inv-reconcile-001';
- const reservationId=createHash('sha256').update(`${reservationActorUid}:${requestId}:RAZORPAY_ORDER`).digest('hex');
- const evidence={providerOrderId:'order-reconcile-001',amountMinor:450000,currency:'INR',receipt:invoiceId.slice(0,40),notesInvoiceId:invoiceId};
- const calls=installMock({'users/admin-proposer':{role:'super_admin'},[`commercialOrderRequests/${reservationId}`]:{actorUid:reservationActorUid,requestId,invoiceId,status:'creating',amountMinor:450000,currency:'INR'}});
- const result=await backend.proposeCommercialOrderReconciliation({actorUid:'admin-proposer',reservationActorUid,requestId,invoiceId,providerEvidence:evidence});
- assert.equal(result.status,'pending_approval');
- const commit=calls.find(c=>c.url.includes(':commit'));assert.ok(commit);const body=JSON.parse(String(commit?.init?.body));
- assert.equal(body.writes.some((w:any)=>w.update.name.includes('/commercialOrderReconciliations/')),true);
- assert.equal(body.writes.some((w:any)=>w.update.name.includes('/auditEvents/')),true);
- const unauthorized=installMock({'users/not-admin':{role:'employer'}});
- await assert.rejects(()=>backend.proposeCommercialOrderReconciliation({actorUid:'not-admin',reservationActorUid,requestId,invoiceId,providerEvidence:evidence}),/Super admin authorization/);
- assert.equal(unauthorized.some(c=>c.url.includes(':commit')),false);
-});
-
-test('commercial reconciliation approval requires a distinct super-admin and exact fresh provider evidence', async () => {
- const { createHash } = await import('node:crypto');
- const requestId='payment-reconcile-002',reservationActorUid='employer-pay',invoiceId='inv-reconcile-002';
- const reservationId=createHash('sha256').update(`${reservationActorUid}:${requestId}:RAZORPAY_ORDER`).digest('hex');
- const evidence={providerOrderId:'order-reconcile-002',amountMinor:450000,currency:'INR',receipt:invoiceId.slice(0,40),notesInvoiceId:invoiceId};
- const proposalId=createHash('sha256').update(`${reservationId}:${evidence.providerOrderId}`).digest('hex');
- const evidenceHash=createHash('sha256').update(JSON.stringify(evidence)).digest('hex');
- const docs={
-  'users/admin-approver':{role:'super_admin'},
-  [`commercialOrderRequests/${reservationId}`]:{id:reservationId,actorUid:reservationActorUid,requestId,invoiceId,status:'creating',amountMinor:450000,currency:'INR',ownerUid:reservationActorUid,description:'Campaign',campaignId:'camp-pay'},
-  [`commercialOrderReconciliations/${proposalId}`]:{id:proposalId,reservationId,reservationActorUid,actorUid:'admin-proposer',requestId,invoiceId,providerOrderId:evidence.providerOrderId,evidenceHash,status:'pending_approval'}
- };
- const calls=installMock(docs),result=await backend.approveCommercialOrderReconciliation({approverUid:'admin-approver',reservationActorUid,requestId,invoiceId,providerEvidence:evidence});
- assert.equal(result.replayed,false);const commit=calls.find(c=>c.url.includes(':commit'));assert.ok(commit);const body=JSON.parse(String(commit?.init?.body));
- assert.ok(body.writes.some((w:any)=>w.update.name.endsWith(`/invoices/${invoiceId}`)));
- assert.ok(body.writes.some((w:any)=>w.update.name.includes('/razorpayOrderIndex/')));
- assert.ok(body.writes.some((w:any)=>w.update.name.includes('/auditEvents/')));
- const selfCalls=installMock({...docs,'users/admin-proposer':{role:'super_admin'}});
- await assert.rejects(()=>backend.approveCommercialOrderReconciliation({approverUid:'admin-proposer',reservationActorUid,requestId,invoiceId,providerEvidence:evidence}),/different administrators/);
- assert.equal(selfCalls.some(c=>c.url.includes(':commit')),false);
- const mismatchCalls=installMock(docs);
- await assert.rejects(()=>backend.approveCommercialOrderReconciliation({approverUid:'admin-approver',reservationActorUid,requestId,invoiceId,providerEvidence:{...evidence,amountMinor:1}}),/does not match/);
- assert.equal(mismatchCalls.some(c=>c.url.includes(':commit')),false);
-});
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -575,4 +533,45 @@ test('verified refund webhook transitions a paid invoice to refunded', async () 
   const body = JSON.parse(String(commit?.init?.body));
   const invoice = body.writes.find((w: any) => w.update.name.endsWith('/invoices/inv-refund-1'));
   assert.equal(invoice.update.fields.status.stringValue, 'refunded');
+});
+
+test('commercial reconciliation proposal is super-admin only and records evidence hash', async () => {
+ const { createHash } = await import('node:crypto');
+ const requestId='payment-reconcile-001',reservationActorUid='employer-pay',invoiceId='inv-reconcile-001';
+ const reservationId=createHash('sha256').update(`${reservationActorUid}:${requestId}:RAZORPAY_ORDER`).digest('hex');
+ const evidence={providerOrderId:'order-reconcile-001',amountMinor:450000,currency:'INR',receipt:invoiceId.slice(0,40),notesInvoiceId:invoiceId};
+ const calls=installMock({'users/admin-proposer':{role:'super_admin'},[`commercialOrderRequests/${reservationId}`]:{actorUid:reservationActorUid,requestId,invoiceId,status:'creating',amountMinor:450000,currency:'INR'}});
+ const result=await backend.proposeCommercialOrderReconciliation({actorUid:'admin-proposer',reservationActorUid,requestId,invoiceId,providerEvidence:evidence});
+ assert.equal(result.status,'pending_approval');
+ const commit=calls.find(c=>c.url.includes(':commit'));assert.ok(commit);const body=JSON.parse(String(commit?.init?.body));
+ assert.equal(body.writes.some((w:any)=>w.update.name.includes('/commercialOrderReconciliations/')),true);
+ assert.equal(body.writes.some((w:any)=>w.update.name.includes('/auditEvents/')),true);
+ const unauthorized=installMock({'users/not-admin':{role:'employer'}});
+ await assert.rejects(()=>backend.proposeCommercialOrderReconciliation({actorUid:'not-admin',reservationActorUid,requestId,invoiceId,providerEvidence:evidence}),/Super admin authorization/);
+ assert.equal(unauthorized.some(c=>c.url.includes(':commit')),false);
+});
+
+test('commercial reconciliation approval requires a distinct super-admin and exact fresh provider evidence', async () => {
+ const { createHash } = await import('node:crypto');
+ const requestId='payment-reconcile-002',reservationActorUid='employer-pay',invoiceId='inv-reconcile-002';
+ const reservationId=createHash('sha256').update(`${reservationActorUid}:${requestId}:RAZORPAY_ORDER`).digest('hex');
+ const evidence={providerOrderId:'order-reconcile-002',amountMinor:450000,currency:'INR',receipt:invoiceId.slice(0,40),notesInvoiceId:invoiceId};
+ const proposalId=createHash('sha256').update(`${reservationId}:${evidence.providerOrderId}`).digest('hex');
+ const evidenceHash=createHash('sha256').update(JSON.stringify(evidence)).digest('hex');
+ const docs={
+  'users/admin-approver':{role:'super_admin'},
+  [`commercialOrderRequests/${reservationId}`]:{id:reservationId,actorUid:reservationActorUid,requestId,invoiceId,status:'creating',amountMinor:450000,currency:'INR',ownerUid:reservationActorUid,description:'Campaign',campaignId:'camp-pay'},
+  [`commercialOrderReconciliations/${proposalId}`]:{id:proposalId,reservationId,reservationActorUid,actorUid:'admin-proposer',requestId,invoiceId,providerOrderId:evidence.providerOrderId,evidenceHash,status:'pending_approval'}
+ };
+ const calls=installMock(docs),result=await backend.approveCommercialOrderReconciliation({approverUid:'admin-approver',reservationActorUid,requestId,invoiceId,providerEvidence:evidence});
+ assert.equal(result.replayed,false);const commit=calls.find(c=>c.url.includes(':commit'));assert.ok(commit);const body=JSON.parse(String(commit?.init?.body));
+ assert.ok(body.writes.some((w:any)=>w.update.name.endsWith(`/invoices/${invoiceId}`)));
+ assert.ok(body.writes.some((w:any)=>w.update.name.includes('/razorpayOrderIndex/')));
+ assert.ok(body.writes.some((w:any)=>w.update.name.includes('/auditEvents/')));
+ const selfCalls=installMock({...docs,'users/admin-proposer':{role:'super_admin'}});
+ await assert.rejects(()=>backend.approveCommercialOrderReconciliation({approverUid:'admin-proposer',reservationActorUid,requestId,invoiceId,providerEvidence:evidence}),/different administrators/);
+ assert.equal(selfCalls.some(c=>c.url.includes(':commit')),false);
+ const mismatchCalls=installMock(docs);
+ await assert.rejects(()=>backend.approveCommercialOrderReconciliation({approverUid:'admin-approver',reservationActorUid,requestId,invoiceId,providerEvidence:{...evidence,amountMinor:1}}),/does not match/);
+ assert.equal(mismatchCalls.some(c=>c.url.includes(':commit')),false);
 });
