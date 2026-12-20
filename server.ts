@@ -109,7 +109,8 @@ app.post("/api/commercial/razorpay/webhook", async (req, res) => {
  try{
   const body=JSON.parse(raw.toString('utf8')) as any; const eventId=req.header("x-razorpay-event-id")||razorpayWebhookDigest(raw,secret);
   const payment=body?.payload?.payment?.entity; const order=body?.payload?.order?.entity;
-  await recordRazorpayWebhook({eventId,eventType:String(body?.event||'unknown'),orderId:order?.id||payment?.order_id,paymentId:payment?.id,status:payment?.status||body?.event||'received',amountMinor:Number(payment?.amount||order?.amount||0),currency:payment?.currency||order?.currency||'INR',invoiceId:order?.notes?.invoiceId||payment?.notes?.invoiceId});
+  const eventType=String(body?.event||'unknown'); const normalizedStatus=eventType==='refund.processed'?'refunded':eventType==='payment.captured'||eventType==='order.paid'?'captured':eventType==='payment.failed'?'failed':payment?.status||'received';
+  await recordRazorpayWebhook({eventId,eventType,orderId:order?.id||payment?.order_id,paymentId:payment?.id,status:normalizedStatus,amountMinor:Number(payment?.amount||order?.amount||0),currency:payment?.currency||order?.currency||'INR',invoiceId:order?.notes?.invoiceId||payment?.notes?.invoiceId});
   return res.status(200).json({received:true});
  }catch(error){console.error("Razorpay webhook processing failed", safeErrorCode(error));return res.status(500).json({error:"Webhook processing failed"});}
 });
