@@ -514,6 +514,26 @@ test('candidate projection excludes all evidence when skill consent is disabled 
   assert.ok(body.writes.some((w: any) => w.update?.name?.endsWith(`/candidateProfiles/${projectionId}`)), 'existing projection must be replaced to scrub stale consented fields');
 });
 
+test('consent decisions reject string and other non-boolean values', async () => {
+  installMock({ 'users/stu-consent': { role: 'student' } });
+  await assert.rejects(() => backend.executeRecruitmentTransition({
+    actorUid: 'stu-consent', requestId: 'consent-submit-001', action: 'SUBMIT_CONSENT',
+    payload: { opportunityId: 'opp-1', consented: 'false' },
+  }), /explicit boolean/);
+
+  installMock({ 'users/stu-consent': { role: 'student' } });
+  await assert.rejects(() => backend.executeRecruitmentTransition({
+    actorUid: 'stu-consent', requestId: 'consent-scope-001', action: 'UPDATE_CONSENT_SCOPE',
+    payload: { campaignId: 'camp-1', scopeKey: 'contactInfoShared', value: 'false' },
+  }), /explicit boolean/);
+
+  installMock({ 'users/stu-consent': { role: 'student' } });
+  await assert.rejects(() => backend.executeRecruitmentTransition({
+    actorUid: 'stu-consent', requestId: 'consent-global-001', action: 'GLOBAL_CONSENT',
+    payload: { campaignIds: ['camp-1'], approved: 'false' },
+  }), /explicit boolean/);
+});
+
 test('commercial order reservation is persisted before any provider order can be created', async () => {
   const calls = installMock({
     'users/emp-pay': { role: 'employer' },
