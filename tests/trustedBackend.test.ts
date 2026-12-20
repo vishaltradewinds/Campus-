@@ -539,7 +539,7 @@ test('commercial reconciliation proposal is super-admin only and records evidenc
  const { createHash } = await import('node:crypto');
  const requestId='payment-reconcile-001',reservationActorUid='employer-pay',invoiceId='inv-reconcile-001';
  const reservationId=createHash('sha256').update(`${reservationActorUid}:${requestId}:RAZORPAY_ORDER`).digest('hex');
- const evidence={providerOrderId:'order-reconcile-001',amountMinor:450000,currency:'INR',receipt:invoiceId.slice(0,40),notesInvoiceId:invoiceId};
+ const evidence={providerOrderId:'order-reconcile-001',amountMinor:450000,currency:'INR',receipt:invoiceId.slice(0,40),notesInvoiceId:invoiceId,environment:'test' as const};
  const calls=installMock({'users/admin-proposer':{role:'super_admin'},[`commercialOrderRequests/${reservationId}`]:{actorUid:reservationActorUid,requestId,invoiceId,status:'creating',amountMinor:450000,currency:'INR'}});
  const result=await backend.proposeCommercialOrderReconciliation({actorUid:'admin-proposer',reservationActorUid,requestId,invoiceId,providerEvidence:evidence});
  assert.equal(result.status,'pending_approval');
@@ -555,9 +555,9 @@ test('commercial reconciliation approval requires a distinct super-admin and exa
  const { createHash } = await import('node:crypto');
  const requestId='payment-reconcile-002',reservationActorUid='employer-pay',invoiceId='inv-reconcile-002';
  const reservationId=createHash('sha256').update(`${reservationActorUid}:${requestId}:RAZORPAY_ORDER`).digest('hex');
- const evidence={providerOrderId:'order-reconcile-002',amountMinor:450000,currency:'INR',receipt:invoiceId.slice(0,40),notesInvoiceId:invoiceId};
- const proposalId=createHash('sha256').update(`${reservationId}:${evidence.providerOrderId}`).digest('hex');
- const evidenceHash=createHash('sha256').update(JSON.stringify(evidence)).digest('hex');
+ const evidence={providerOrderId:'order-reconcile-002',amountMinor:450000,currency:'INR',receipt:invoiceId.slice(0,40),notesInvoiceId:invoiceId,environment:'test' as const};
+ const proposalId=createHash('sha256').update(reservationId).digest('hex');
+ const evidenceHash=createHash('sha256').update(JSON.stringify({...evidence,currency:evidence.currency.toUpperCase()})).digest('hex');
  const docs={
   'users/admin-approver':{role:'super_admin'},
   [`commercialOrderRequests/${reservationId}`]:{id:reservationId,actorUid:reservationActorUid,requestId,invoiceId,status:'creating',amountMinor:450000,currency:'INR',ownerUid:reservationActorUid,description:'Campaign',campaignId:'camp-pay'},
