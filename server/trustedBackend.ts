@@ -341,9 +341,8 @@ export async function recordRazorpayWebhook(input:{eventId:string;eventType:stri
  }catch(e){await rollback(t);throw e;}
 }
 
-export async function getAuthorizedMatchInsightContext(input:{actorUid:string;campaignId:string;studentId:string;firebaseIdToken?:string}):Promise<{requirement:Record<string,any>;profile:Record<string,any>}>{
- return firebaseIdTokenContext.run(input.firebaseIdToken||'',async()=>{
-  const t=await begin();
+export async function getAuthorizedMatchInsightContext(input:{actorUid:string;campaignId:string;studentId:string}):Promise<{requirement:Record<string,any>;profile:Record<string,any>}>{
+   const t=await begin();
   try{
    const [actor,campaign,student]=await Promise.all([
     readTx(nameOf('users',input.actorUid),t),
@@ -378,7 +377,6 @@ export async function getAuthorizedMatchInsightContext(input:{actorUid:string;ca
    await rollback(t);
    return {requirement,profile};
   }catch(error){await rollback(t);throw error;}
- });
 }
 
 export async function provisionCandidateProjection(input:CandidateProjectionRequest & {firebaseIdToken?:string}):Promise<{projectionId:string;replayed:boolean}>{
