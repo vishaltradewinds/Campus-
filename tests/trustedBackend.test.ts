@@ -605,7 +605,7 @@ test('approved commercial reconciliation replay is idempotent and performs no se
  const evidenceHash=createHash('sha256').update(JSON.stringify(evidence)).digest('hex');
  const calls=installMock({
   'users/admin-reviewer':{role:'super_admin'},
-  [`commercialOrderRequests/${reservationId}`]:{actorUid:reservationActorUid,requestId,invoiceId,status:'created',providerOrderId:evidence.providerOrderId},
+  [`commercialOrderRequests/${reservationId}`]:{actorUid:reservationActorUid,requestId,invoiceId,status:'created',providerOrderId:evidence.providerOrderId,amountMinor:450000,currency:'INR'},
   [`commercialOrderReconciliations/${proposalId}`]:{id:proposalId,actorUid:'admin-proposer',status:'approved',providerOrderId:evidence.providerOrderId,evidenceHash,approvalEvidenceHash:evidenceHash}
  });
  const result=await backend.approveCommercialOrderReconciliation({approverUid:'admin-reviewer',reservationActorUid,requestId,invoiceId,providerEvidence:evidence});
