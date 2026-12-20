@@ -12,6 +12,11 @@ function installMock(docs: Record<string, Doc | null>) {
   (globalThis as any).fetch = async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input); calls.push({ url, init });
     if (url.endsWith(':beginTransaction')) return new Response(JSON.stringify({ transaction: `tx-${calls.length}` }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (url.includes('identitytoolkit.googleapis.com') && url.endsWith('accounts:lookup')) {
+      const body = JSON.parse(String(init?.body || '{}'));
+      return new Response(JSON.stringify({ users: [{ localId: body.localId?.[0], customAttributes: JSON.stringify({ tenant: 'kept', role: 'student' }) }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (url.includes('identitytoolkit.googleapis.com') && url.endsWith('accounts:update')) return new Response(JSON.stringify({ localId: 'target-1' }), { status: 200, headers: { 'content-type': 'application/json' } });
     if (url.includes(':commit')) return new Response(JSON.stringify({ commitTime: new Date().toISOString(), writeResults: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
     if (url.includes(':rollback')) return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
     const match = url.match(/documents\/(.+?)\?transaction=/);
@@ -840,6 +845,43 @@ test('approved commercial reconciliation replay is idempotent and performs no se
 });
 
 
+
+
+test('identity role change proposal requires a super-admin and records dual-control intent', async () => {
+  const calls = installMock({ 'users/admin-1': { role: 'super_admin' }, 'users/target-1': { role: 'student' } });
+  const result = await backend.proposeUserRoleChange({ actorUid: 'admin-1', requestId: 'role-propose-001', targetUid: 'target-1', targetRole: 'employer' });
+  assert.equal(result.status, 'pending_approval');
+  assert.equal(result.replayed, false);
+  const commit = calls.find(c => c.url.includes(':commit'));
+  assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  assert.equal(writes.some((w: any) => w.update.name.includes('/adminIdentityLifecycleRequests/')), true);
+  assert.equal(writes.some((w: any) => w.update.name.includes('/auditEvents/')), true);
+});
+
+test('identity role change approval synchronizes Firebase claims and revokes refresh tokens', async () => {
+  const crypto = await import('node:crypto');
+  const requestId = crypto.createHash('sha256').update('admin-1:role-propose-002:target-1:employer').digest('hex');
+  const calls = installMock({
+    'users/admin-2': { role: 'super_admin' },
+    'users/target-1': { role: 'employer', identityClaimsStatus: 'pending' },
+    [`adminIdentityLifecycleRequests/${requestId}`]: {
+      id: requestId, actorUid: 'admin-1', approverUid: 'admin-2', targetUid: 'target-1',
+      previousRole: 'student', targetRole: 'employer', status: 'claims_pending'
+    }
+  });
+  const result = await backend.approveUserRoleChange({ approverUid: 'admin-2', requestId });
+  assert.equal(result.status, 'completed');
+  const authUpdate = calls.find(c => c.url.endsWith('accounts:update'));
+  assert.ok(authUpdate);
+  const body = JSON.parse(String(authUpdate?.init?.body));
+  assert.equal(JSON.parse(body.customAttributes).role, 'employer');
+  assert.equal(JSON.parse(body.customAttributes).tenant, 'kept');
+  assert.ok(Number(body.validSince) > 0);
+  const commit = calls.filter(c => c.url.includes(':commit')).at(-1);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  assert.equal(writes.some((w: any) => w.update.name.includes('/adminIdentityLifecycleRequests/') && w.update.fields.status.stringValue === 'completed'), true);
+});
 
 test('legacy role mutation fails closed for super-admin promotion and demotion', async () => {
   const promotionCalls = installMock({ 'users/admin-1': { role: 'super_admin' }, 'users/target-1': { role: 'student' } });
