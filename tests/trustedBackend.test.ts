@@ -37,6 +37,24 @@ test('same requestId is replay-safe and performs no second commit', async () => 
   assert.equal(result.replayed, true); assert.equal(calls.filter(c => c.url.includes(':commit')).length, 0);
 });
 
+test('trusted profile mutation replay requires the original payload fingerprint', async () => {
+  const crypto = await import('node:crypto');
+  const requestId = 'mutation-replay-1';
+  const action = 'UPDATE_GLOBAL_PRIVACY';
+  const payload = { settings: { allowUnsolicitedPings: true } };
+  const eventId = crypto.createHash('sha256').update(`${requestId}:stu-1:${action}`).digest('hex');
+  const requestFingerprint = crypto.createHash('sha256').update(JSON.stringify({ action, payload })).digest('hex');
+  const calls = installMock({ [`auditEvents/${eventId}`]: { actorUid: 'stu-1', action, requestFingerprint, immutable: true } });
+
+  const replay = await backend.executeTrustedProfileMutation({ actorUid: 'stu-1', requestId, action, payload });
+  assert.equal(replay.replayed, true);
+  await assert.rejects(
+    () => backend.executeTrustedProfileMutation({ actorUid: 'stu-1', requestId, action, payload: { settings: { allowUnsolicitedPings: false } } }),
+    /requestId was already used/
+  );
+  assert.equal(calls.filter(call => call.url.includes(':commit')).length, 0);
+});
+
 test('institution cannot execute employer-only transition', async () => {
   installMock({ 'users/inst-1': { role: 'institution' } });
   await assert.rejects(() => backend.executeRecruitmentTransition({ actorUid: 'inst-1', requestId: 'deny-test-1', action: 'CREATE_REQUIREMENT_CAMPAIGN', payload: {} }), /not authorized/);
