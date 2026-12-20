@@ -111,7 +111,7 @@ async function fetchRazorpayReconciliationEvidence(providerOrderId:string):Promi
  const response=await fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(providerOrderId)}`,{method:'GET',headers:{Authorization:`Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`}});
  if(!response.ok)throw new Error('Read-only provider order lookup failed');
  const order=await response.json() as {id?:string;amount?:number;currency?:string;receipt?:string;notes?:{invoiceId?:string}};
- if(!order.id||!Number.isInteger(order.amount)||!order.currency||!order.receipt||!order.notes?.invoiceId)throw new Error('Provider order lookup returned incomplete reconciliation evidence');
+ if(!order.id||order.id!==providerOrderId||!Number.isInteger(order.amount)||!order.currency||!order.receipt||!order.notes?.invoiceId)throw new Error('Provider order lookup returned incomplete or mismatched reconciliation evidence');
  return {providerOrderId:order.id,amountMinor:Number(order.amount),currency:String(order.currency),receipt:String(order.receipt),notesInvoiceId:String(order.notes.invoiceId),environment};
 }
 const reconciliationRequestSchema=z.object({reservationActorUid:z.string().min(1).max(200),requestId:z.string().regex(/^[A-Za-z0-9._:-]{8,128}$/),invoiceId:z.string().min(1).max(200),providerOrderId:z.string().min(1).max(200)});
