@@ -29,6 +29,7 @@ type AiMode = "fallback" | "gemini-free" | "ollama";
 const AI_MODE = (process.env.AI_MODE || "fallback") as AiMode;
 const AI_ZERO_COST_ACK = process.env.AI_ZERO_COST_ACK === "true";
 const aiRateBuckets = new Map<string, { count: number; resetAt: number }>();
+const aiActorBuckets = new Map<string, { count: number; resetAt: number }>();
 function aiRateLimit(req: express.Request, res: express.Response, next: express.NextFunction) {
   const key = `${req.ip}:ai`;
   const now = Date.now();
@@ -196,6 +197,12 @@ app.post("/api/gemini/match-insights", rateLimit, aiRateLimit, verifyFirebaseIdT
  const parsed=schema.safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:"campaignId and studentId are required"});
  const identity=res.locals.identity as VerifiedIdentity;
+ const actorBucketKey=`${identity.uid}:${parsed.data.campaignId}`;
+ const now=Date.now();
+ const actorBucket=aiActorBuckets.get(actorBucketKey);
+ if(!actorBucket||actorBucket.resetAt<=now){aiActorBuckets.set(actorBucketKey,{count:1,resetAt:now+rateWindowMs});}
+ else{actorBucket.count+=1;if(actorBucket.count>5)return res.status(429).json({error:"Campaign AI request limit reached. Try again later"});}
+ if(aiActorBuckets.size>10000)aiActorBuckets.clear();
  try{
   const context=await getAuthorizedMatchInsightContext({actorUid:identity.uid,campaignId:parsed.data.campaignId,studentId:parsed.data.studentId,firebaseIdToken:res.locals.firebaseIdToken as string});
   const serialized=JSON.stringify(context);
