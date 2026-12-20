@@ -1,6 +1,6 @@
 # Firebase administrator identity lifecycle — implementation and assurance status
 
-**Status:** partial implementation present; runtime revocation enforcement and end-to-end assurance remain open  
+**Status:** source implementation and unit/failure-path tests added; exact-head CI and end-to-end assurance pending  
 **Scope:** NexusTalent administrator role provisioning, custom-claim synchronization, refresh-token invalidation, and token freshness  
 **Applies to:** `security/payment-integrity`  
 **Production posture:** HOLD — no live Firebase Auth or Firestore operation is authorized by this change
