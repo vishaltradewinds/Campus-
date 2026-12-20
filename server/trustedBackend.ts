@@ -246,6 +246,16 @@ export async function completeCommercialOrder(input:CommercialOrderReservationIn
 }
 
 
+
+export async function authorizeCommercialReconciliationAdmin(actorUid:string,firebaseIdToken?:string){
+ return firebaseIdTokenContext.run(firebaseIdToken||'',async()=>{
+  const t=await begin();try{
+   const actor=await readTx(nameOf('users',actorUid),t);
+   if(!actor||actor.role!=='super_admin')throw new Error('Super admin authorization is required');
+   await rollback(t);return {authorized:true};
+  }catch(e){await rollback(t);throw e;}
+ });
+}
 export interface CommercialOrderProviderEvidence { providerOrderId:string; amountMinor:number; currency:string; receipt:string; notesInvoiceId:string; }
 const commercialEvidenceHash=(e:CommercialOrderProviderEvidence)=>hash(JSON.stringify({providerOrderId:e.providerOrderId,amountMinor:e.amountMinor,currency:e.currency.toUpperCase(),receipt:e.receipt,notesInvoiceId:e.notesInvoiceId}));
 const validateCommercialProviderEvidence=(reservation:any,e:CommercialOrderProviderEvidence)=>{
