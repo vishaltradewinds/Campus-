@@ -518,3 +518,19 @@ test('Razorpay webhook quarantines wrong order IDs and currency mismatches', asy
     assert.equal(body.writes.some((w: any) => w.update.name.endsWith('/invoices/inv-bound')), false);
   }
 });
+
+
+test('verified refund webhook transitions a paid invoice to refunded', async () => {
+  const { createHash } = await import('node:crypto');
+  const indexId = createHash('sha256').update('order-refund-1').digest('hex');
+  const calls = installMock({
+    [`razorpayOrderIndex/${indexId}`]: { providerOrderId: 'order-refund-1', invoiceId: 'inv-refund-1' },
+    'invoices/inv-refund-1': { id: 'inv-refund-1', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: 'order-refund-1', amountMinor: 450000, currency: 'INR', status: 'paid' },
+  });
+  const result = await backend.recordRazorpayWebhook({ eventId: 'evt-refund-001', eventType: 'refund.processed', orderId: 'order-refund-1', paymentId: 'pay-refund-1', status: 'refunded', amountMinor: 450000, currency: 'INR' });
+  assert.deepEqual(result, { replayed: false, quarantined: false });
+  const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit);
+  const body = JSON.parse(String(commit?.init?.body));
+  const invoice = body.writes.find((w: any) => w.update.name.endsWith('/invoices/inv-refund-1'));
+  assert.equal(invoice.update.fields.status.stringValue, 'refunded');
+});
