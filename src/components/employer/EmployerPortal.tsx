@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useAuth } from '../../context/AuthContext';
 import { useTalentNetwork } from '../../context/TalentNetworkContext';
 import {
   Briefcase,
@@ -61,6 +62,10 @@ export const EmployerPortal: React.FC = () => {
   const [callSuccessMessage, setCallSuccessMessage] = useState<string | null>(null);
   const [studentSearchQuery, setStudentSearchQuery] = useState('');
   const [selectedCandidateDetail, setSelectedCandidateDetail] = useState<StudentCandidateMatch | null>(null);
+  const [aiInsightLoadingKey, setAiInsightLoadingKey] = useState<string | null>(null);
+  const [aiInsightResults, setAiInsightResults] = useState<Record<string, { score: number; topMatchingStrengths: string[]; areasForRampUp: string[]; recommendation: string }>>({});
+  const [aiInsightErrors, setAiInsightErrors] = useState<Record<string, string>>({});
+  const { user } = useAuth();
   
   // Bulk Candidate Operations State
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([]);
@@ -100,6 +105,31 @@ export const EmployerPortal: React.FC = () => {
         m.student.skills.some((s) => s.name.toLowerCase().includes(studentSearchQuery.toLowerCase()))
       )
     : [];
+
+  const handleRequestAiInsights = async (studentId: string) => {
+    if (!user || !activeCampaign) return;
+    const campaignId = activeCampaign.id;
+    const key = `${campaignId}:${studentId}`;
+    setAiInsightLoadingKey(key);
+    setAiInsightErrors((current) => ({ ...current, [key]: '' }));
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch('/api/gemini/match-insights', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ campaignId, studentId }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.success || !payload?.data) {
+        throw new Error(typeof payload?.error === 'string' ? payload.error : 'AI insights are unavailable. Review the candidate evidence manually.');
+      }
+      setAiInsightResults((current) => ({ ...current, [key]: payload.data }));
+    } catch (error) {
+      setAiInsightErrors((current) => ({ ...current, [key]: error instanceof Error ? error.message : 'AI insights are unavailable. Review the candidate evidence manually.' }));
+    } finally {
+      setAiInsightLoadingKey(null);
+    }
+  };
 
   const handleToggleInstitutionSelect = (id: string) => {
     setSelectedInstIds((prev) =>
@@ -946,6 +976,19 @@ export const EmployerPortal: React.FC = () => {
                           : alignmentPoints[0]}
                       </p>
                     </div>
+                    {aiInsightResults[`${activeCampaign?.id}:${student.id}`] && (
+                      <div className="mt-3 p-3 border border-indigo-200 bg-indigo-50/60 text-xs space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold uppercase text-indigo-700">AI decision support</span>
+                          <span className="font-mono font-black text-indigo-700">{aiInsightResults[`${activeCampaign?.id}:${student.id}`].score}% evidence alignment</span>
+                        </div>
+                        <p className="text-[10px] text-slate-600">Advisory only. A human must review the underlying evidence; this is not a hiring decision.</p>
+                        <div><strong className="text-slate-800">Strengths:</strong><ul className="list-disc pl-4 text-slate-700">{aiInsightResults[`${activeCampaign?.id}:${student.id}`].topMatchingStrengths.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
+                        <div><strong className="text-slate-800">Development areas:</strong><ul className="list-disc pl-4 text-slate-700">{aiInsightResults[`${activeCampaign?.id}:${student.id}`].areasForRampUp.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
+                        <p className="text-slate-700">{aiInsightResults[`${activeCampaign?.id}:${student.id}`].recommendation}</p>
+                      </div>
+                    )}
+                    {aiInsightErrors[`${activeCampaign?.id}:${student.id}`] && <p role="status" className="mt-2 text-[10px] text-rose-600">{aiInsightErrors[`${activeCampaign?.id}:${student.id}`]}</p>}
                   </div>
 
                   {/* Actions / Stage */}
@@ -965,6 +1008,17 @@ export const EmployerPortal: React.FC = () => {
                     </div>
 
                     <div className="flex items-center space-x-2">
+                      {!visibilityDenied && activeCampaign && (
+                        <button
+                          type="button"
+                          disabled={!user || aiInsightLoadingKey === `${activeCampaign.id}:${student.id}`}
+                          onClick={() => handleRequestAiInsights(student.id)}
+                          className="px-2.5 py-1 text-xs font-mono font-bold uppercase text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 cursor-pointer"
+                          title="Generate consent-checked, job-related AI explanation for human review"
+                        >
+                          {aiInsightLoadingKey === `${activeCampaign.id}:${student.id}` ? 'Analyzing…' : 'AI Insights'}
+                        </button>
+                      )}
                       <button
                         onClick={() =>
                           setSelectedCandidateDetail({
