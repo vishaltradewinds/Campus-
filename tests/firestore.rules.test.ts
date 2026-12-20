@@ -160,7 +160,7 @@ test('Career Passport evidence is readable only by its student or super admin an
 });
 
 
-test('stored super_admin role without token claim cannot use claim-gated privileged rules', async () => {
+test('authoritative Firestore role grants admin access without a token claim', async () => {
   await seed({
     'users/stored-admin': { role: 'super_admin' },
     'users/target-user': { role: 'student' },
@@ -168,12 +168,21 @@ test('stored super_admin role without token claim cannot use claim-gated privile
   });
 
   const storedRoleOnly = testEnv.authenticatedContext('stored-admin').firestore();
-  await assertFails(getDoc(doc(storedRoleOnly, 'system', 'restricted')));
-  await assertFails(updateDoc(doc(storedRoleOnly, 'users', 'target-user'), { role: 'super_admin' }));
+  await assertSucceeds(getDoc(doc(storedRoleOnly, 'system', 'restricted')));
+  await assertSucceeds(updateDoc(doc(storedRoleOnly, 'users', 'target-user'), { role: 'super_admin' }));
 
   const claimAndStoredRole = roleContext('stored-admin', 'super_admin').firestore();
   await assertSucceeds(getDoc(doc(claimAndStoredRole, 'system', 'restricted')));
   await assertSucceeds(updateDoc(doc(claimAndStoredRole, 'users', 'target-user'), { role: 'super_admin' }));
+});
+
+test('stale super_admin token loses access immediately after authoritative role demotion', async () => {
+  await seed({
+    'users/demoted-admin': { role: 'employer' },
+    'system/restricted-after-demotion': { value: 'protected' },
+  });
+  const staleAdminToken = testEnv.authenticatedContext('demoted-admin', { role: 'super_admin' }).firestore();
+  await assertFails(getDoc(doc(staleAdminToken, 'system', 'restricted-after-demotion')));
 });
 
 test('stored ordinary role can satisfy hasRole when token role claim is absent', async () => {
