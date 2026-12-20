@@ -10,7 +10,7 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if isOwner(userId) || isSuperAdmin();
       allow create: if isOwner(userId) && request.resource.data.role in ['student', 'institution', 'employer'];
-      allow update: if isSuperAdmin() || (isOwner(userId) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'verified', 'admin', 'superAdmin']));
+      allow update: if isSuperAdmin() || (isOwner(userId) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'verified', 'admin', 'superAdmin', 'identityClaimsStatus', 'identityClaimsUpdatedAt']));
       allow delete: if isSuperAdmin();
     }
     match /employers/{employerId} {
