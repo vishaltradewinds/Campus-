@@ -70,3 +70,12 @@ NT-F01 and NT-F02 remain open/not verified for production. This document records
 - Previously, a valid token's identity cache entry could remain usable for a fixed five-minute interval even if the token's own `exp` timestamp occurred sooner. The cache now derives its expiry from the token's `exp` claim and caps the cache TTL at five minutes. The claim is used only to shorten the cache lifetime; Firebase Identity Toolkit remains the token-validation authority.
 - Added unit tests for a token expiring inside the cache window, the five-minute maximum, expired tokens, and malformed token payloads. The test is wired into `npm test`.
 - This reduces the local stale-authentication window but does **not** establish immediate Firebase token revocation, disabled-account detection on cache hits, custom-claim lifecycle synchronization, or production identity governance. Those remain open controls requiring separate implementation and operational evidence.
+
+
+## Legacy super-admin role mutation guard (20 Dec 2026)
+
+- The legacy `PROVISION_USER_ROLE` action now fails closed if the target currently has `role: super_admin` or the requested role is `super_admin`.
+- This blocks super-admin promotion and demotion through the legacy Firestore-document-only path, which does not synchronize Firebase Auth custom claims, revoke refresh tokens, or implement the required two-person lifecycle.
+- Regression tests exercise both promotion and demotion and assert that neither rejected path issues a Firestore commit.
+- Gate #920 passed on exact head `43df1dc39d5f844d7e0a481a7231a0a3c818cf31`; the workflow includes typecheck, trusted-backend regression suite, Firestore/Auth emulator authorization tests, dependency audit, build, and production-container smoke checks.
+- Ordinary non-super-admin role changes remain on the existing path. The complete Firebase Admin identity lifecycle remains **NOT IMPLEMENTED / NOT VERIFIED**; production IAM and independent review remain open.
