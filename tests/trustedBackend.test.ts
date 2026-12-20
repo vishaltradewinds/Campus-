@@ -861,7 +861,7 @@ test('identity role change proposal requires a super-admin and records dual-cont
 
 test('identity role change approval synchronizes Firebase claims and revokes refresh tokens', async () => {
   const crypto = await import('node:crypto');
-  const requestId = crypto.createHash('sha256').update('admin-1:role-propose-002:target-1:employer').digest('hex');
+  const requestId = crypto.createHash('sha256').update('admin-1:role-propose-002').digest('hex');
   const calls = installMock({
     'users/admin-2': { role: 'super_admin' },
     'users/target-1': { role: 'employer', identityClaimsStatus: 'pending' },
