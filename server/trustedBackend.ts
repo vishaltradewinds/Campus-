@@ -201,7 +201,7 @@ export async function proposeUserRoleChange(input:{actorUid:string;requestId:str
    if(!actor||actor.role!=='super_admin')throw new Error('Super admin authorization is required');
    if(!target)throw new Error('Target user was not found');
    if(target.role==='super_admin')throw new Error('Super-admin role changes remain disabled');
-   const id=hash([input.actorUid,input.requestId,input.targetUid,input.targetRole].join(':')),path=nameOf('adminIdentityLifecycleRequests',id),existing=await readTx(path,t);
+   const id=hash([input.actorUid,input.requestId].join(':')),path=nameOf('adminIdentityLifecycleRequests',id),existing=await readTx(path,t);
    if(existing){if(existing.actorUid!==input.actorUid||existing.targetUid!==input.targetUid||existing.targetRole!==input.targetRole||existing.requestId!==input.requestId)throw new Error('Identity lifecycle request ID was already used');await rollback(t);return {lifecycleRequestId:id,status:existing.status,replayed:true};}
    const now=new Date().toISOString(),eventId=hash(id+':PROPOSED');
    await commit(t,[{name:path,data:{id,actorUid:input.actorUid,requestId:input.requestId,targetUid:input.targetUid,previousRole:target.role,targetRole:input.targetRole,status:'pending_approval',createdAt:now}},{name:nameOf('auditEvents',eventId),data:{eventId,action:'USER_ROLE_CHANGE_PROPOSED',actorUid:input.actorUid,targetUid:input.targetUid,previousRole:target.role,targetRole:input.targetRole,timestamp:now,immutable:true}}]);
