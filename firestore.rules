@@ -4,8 +4,9 @@ service cloud.firestore {
     function isAuthenticated() { return request.auth != null; }
     function isOwner(userId) { return isAuthenticated() && request.auth.uid == userId; }
     function getUserRole() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
-    function hasRole(role) { return isAuthenticated() && getUserRole() == role; }
-    function isSuperAdmin() { return isAuthenticated() && getUserRole() == 'super_admin'; }
+    function hasUserRecord() { return isAuthenticated() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function hasRole(role) { return isAuthenticated() && (hasUserRecord() ? getUserRole() == role : request.auth.token.role == role); }
+    function isSuperAdmin() { return hasUserRecord() && getUserRole() == 'super_admin'; }
     match /users/{userId} {
       allow read: if isOwner(userId) || isSuperAdmin();
       allow create: if isOwner(userId) && request.resource.data.role in ['student', 'institution', 'employer'];
