@@ -1,7 +1,7 @@
 
 test('commercial reconciliation proposal is super-admin only and records evidence hash', async () => {
  const { createHash } = await import('node:crypto');
- const requestId='payment-reconcile-001',reservationActorUid='emp-pay',invoiceId='inv-reconcile-001';
+ const requestId='payment-reconcile-001',reservationActorUid='employer-pay',invoiceId='inv-reconcile-001';
  const reservationId=createHash('sha256').update(`${reservationActorUid}:${requestId}:RAZORPAY_ORDER`).digest('hex');
  const evidence={providerOrderId:'order-reconcile-001',amountMinor:450000,currency:'INR',receipt:invoiceId.slice(0,40),notesInvoiceId:invoiceId};
  const calls=installMock({'users/admin-proposer':{role:'super_admin'},[`commercialOrderRequests/${reservationId}`]:{actorUid:reservationActorUid,requestId,invoiceId,status:'creating',amountMinor:450000,currency:'INR'}});
@@ -17,7 +17,7 @@ test('commercial reconciliation proposal is super-admin only and records evidenc
 
 test('commercial reconciliation approval requires a distinct super-admin and exact fresh provider evidence', async () => {
  const { createHash } = await import('node:crypto');
- const requestId='payment-reconcile-002',reservationActorUid='emp-pay',invoiceId='inv-reconcile-002';
+ const requestId='payment-reconcile-002',reservationActorUid='employer-pay',invoiceId='inv-reconcile-002';
  const reservationId=createHash('sha256').update(`${reservationActorUid}:${requestId}:RAZORPAY_ORDER`).digest('hex');
  const evidence={providerOrderId:'order-reconcile-002',amountMinor:450000,currency:'INR',receipt:invoiceId.slice(0,40),notesInvoiceId:invoiceId};
  const proposalId=createHash('sha256').update(`${reservationId}:${evidence.providerOrderId}`).digest('hex');
