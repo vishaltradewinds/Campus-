@@ -238,7 +238,7 @@ export async function completeCommercialOrder(input:CommercialOrderReservationIn
    const now=new Date().toISOString(),auditId=hash(input.requestId+':'+input.actorUid+':COMMERCIAL_INVOICE');
    const invoice={id:input.invoiceId,ownerUid:input.ownerUid,amountMinor:input.amountMinor,currency:input.currency.toUpperCase(),description:input.description,campaignId:input.campaignId||'',provider:'razorpay',providerOrderId:input.providerOrderId,status:'issued',createdAt:now};
    const event={id:auditId,eventId:auditId,ownerUid:input.ownerUid,type:'invoice_issued',invoiceId:input.invoiceId,providerOrderId:input.providerOrderId,amountMinor:input.amountMinor,currency:input.currency.toUpperCase(),timestamp:now,immutable:true};
-   const writes:any[]=[{name:invoicePath,data:invoice},{name:nameOf('billingEvents',auditId),data:event},{name:path,data:{...reservation,status:'created',providerOrderId:input.providerOrderId,completedAt:now}}];
+   const writes:any[]=[{name:invoicePath,data:invoice},{name:nameOf('billingEvents',auditId),data:event},{name:path,data:{...reservation,status:'created',providerOrderId:input.providerOrderId,completedAt:now}},{name:nameOf('razorpayOrderIndex',hash(input.providerOrderId)),data:{providerOrderId:input.providerOrderId,invoiceId:input.invoiceId,createdAt:now}}];
    if(input.campaignId)writes.push({name:nameOf('campaignCharges',input.invoiceId),data:{id:input.invoiceId,invoiceId:input.invoiceId,campaignId:input.campaignId,employerId:input.ownerUid,amountMinor:input.amountMinor,currency:input.currency.toUpperCase(),status:'pending',provider:'razorpay',providerOrderId:input.providerOrderId,createdAt:now}});
    await commit(t,writes);return {invoiceId:input.invoiceId,replayed:false};
   }catch(e){await rollback(t);throw e;}
@@ -250,12 +250,15 @@ export async function recordRazorpayWebhook(input:{eventId:string;eventType:stri
   if(!input.eventId||input.eventId.length>200)throw new Error('Invalid webhook event identifier');
   const existing=await readTx(nameOf('billingEvents',input.eventId),t);if(existing){await rollback(t);return {replayed:true,quarantined:existing.status==='quarantined_mismatch'||existing.status==='unmatched'};}
   const now=new Date().toISOString();let invoice:any=null;
-  if(input.invoiceId)invoice=await readTx(nameOf('invoices',input.invoiceId),t);
+  const orderIndex=input.orderId?await readTx(nameOf('razorpayOrderIndex',hash(input.orderId)),t):null;
+  const resolvedInvoiceId=orderIndex?.invoiceId||input.invoiceId||'';
+  if(resolvedInvoiceId)invoice=await readTx(nameOf('invoices',resolvedInvoiceId),t);
   const amount=Number.isInteger(input.amountMinor)?Number(input.amountMinor):0,currency=String(input.currency||'INR').toUpperCase();
-  const matched=!!invoice&&!!input.orderId&&invoice.provider==='razorpay'&&invoice.providerOrderId===input.orderId&&amount===invoice.amountMinor&&currency===String(invoice.currency||'INR').toUpperCase();
+  const suppliedInvoiceConflicts=!!input.invoiceId&&!!orderIndex&&input.invoiceId!==orderIndex.invoiceId;
+  const matched=!!invoice&&!!input.orderId&&!suppliedInvoiceConflicts&&invoice.provider==='razorpay'&&invoice.providerOrderId===input.orderId&&amount===invoice.amountMinor&&currency===String(invoice.currency||'INR').toUpperCase();
   const quarantined=!matched;
   const eventStatus=quarantined?(invoice?'quarantined_mismatch':'unmatched'):input.status;
-  const event={id:input.eventId,eventId:input.eventId,ownerUid:matched?invoice.ownerUid:'',type:input.eventType,provider:'razorpay',orderId:input.orderId||'',paymentId:input.paymentId||'',invoiceId:input.invoiceId||'',status:eventStatus,reportedStatus:input.status,amountMinor:amount,currency,timestamp:now,immutable:true};
+  const event={id:input.eventId,eventId:input.eventId,ownerUid:matched?invoice.ownerUid:'',type:input.eventType,provider:'razorpay',orderId:input.orderId||'',paymentId:input.paymentId||'',invoiceId:resolvedInvoiceId,status:eventStatus,reportedStatus:input.status,amountMinor:amount,currency,timestamp:now,immutable:true};
   const writes:any[]=[{name:nameOf('billingEvents',input.eventId),data:event}];
   if(matched){
    const nextStatus=input.status==='captured'?'paid':input.status==='failed'?'payment_failed':input.status==='refunded'?'refunded':invoice.status;
