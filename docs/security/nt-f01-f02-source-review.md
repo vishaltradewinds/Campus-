@@ -2,7 +2,7 @@
 
 **Review status:** source inspection completed; infrastructure evidence and independent review pending  
 **Reviewed branch:** `security/payment-integrity`  
-**Reviewed commit:** `61cabd73d962b528a71bd6eb860a0e23e8def724`  
+**Reviewed commit:** `ed6222fc81b2ac201f5a6d55ee3943f24191698c`  
 **Scope:** Firestore access architecture, privileged server mutations, role enforcement, and Firestore Security Rules. This is not a production IAM inspection or penetration test.
 
 ## NT-F01 — production database privileges
@@ -40,6 +40,9 @@
 - Reconciliation functions use server workload identity but independently validate the administrator's stored role. Approval rejects self-approval and requires the pending proposal and matching evidence.
 - Match-insight context is reconstructed server-side after checking employer role, campaign ownership, and approved consent; client-supplied profile and requirement objects are not accepted by that route.
 - Firestore rules deny direct client writes to career evidence, offers, audit events, requirements, campaigns, calls, opportunities, and commercial records. Sensitive student fields are excluded from ordinary student self-updates.
+- Candidate-profile reads in Firestore rules require the requesting employer to match the profile's `employerId`, and require current approved campaign consent whose `employerId` matches that same profile. Emulator regression tests cover approved matching consent and reject consent granted to another employer.
+- The match-insights route derives the actor from verified Firebase identity, checks employer role, campaign ownership, and approved campaign consent server-side, and constructs a minimized AI context from consent-scoped fields. The employer demand-parsing route also checks authoritative employer role before invoking the AI/parser path.
+- Candidate projection writes are rebuilt from currently approved consent scopes rather than retaining stale fields from an earlier broader projection; regression coverage checks stale email/education data is scrubbed after consent is narrowed. Consent decisions for the relevant actions require actual booleans rather than truthy string coercion.
 
 ### Residual concerns
 - Role state is represented in both the Firestore user record and Firebase custom claims. The rules use both for ordinary `hasRole` checks, while `isSuperAdmin` requires the custom claim. Provisioning, revocation, claim synchronization, and stale-token behavior need an authoritative lifecycle and operational evidence.
