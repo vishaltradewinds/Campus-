@@ -53,11 +53,6 @@ Existing tests cover proposal authorization/audit creation, request-ID payload m
 
 The remaining test work includes:
 
-- Auth account lookup failure leaves the lifecycle pending.
-- Malformed existing custom-claims JSON fails closed and performs no Auth update.
-- Claims exceeding 1,000 bytes fail closed and perform no Auth update.
-- Auth update failure leaves the request in `claims_pending` and does not write `completed`.
-- A retry after transient Auth failure can complete the same request without a second approval or duplicate audit event.
 - Final Firestore consistency failure is visible and safely retryable.
 - End-to-end middleware tests verify revoked/disabled tokens are rejected and no identity cache can bypass a newly applied revocation boundary.
 - Firebase Auth emulator and Firestore emulator integration tests cover the whole lifecycle.
