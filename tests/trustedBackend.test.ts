@@ -196,10 +196,13 @@ test('canonical recruitment transition matrix accepts every permitted edge', asy
       [`users/${actorUid}`]: { role: actorUid.startsWith('stu-') ? 'student' : 'employer' },
       'opportunities/opp-matrix': {
         id: 'opp-matrix', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1',
-        campaignId: 'camp-1', stage: from,
+        campaignId: 'camp-1', stage: from, ...(payload.nextStage === 'joined' ? { offerRecordId: 'offer-matrix' } : {}),
       },
       'campaigns/camp-1': { id: 'camp-1', funnel: {} },
-      ...(payload.nextStage === 'joined' ? { 'students/stu-1': { placementStatus: 'in_process' } } : {}),
+      ...(payload.nextStage === 'joined' ? {
+        'students/stu-1': { placementStatus: 'in_process' },
+        'offers/offer-matrix': { id: 'offer-matrix', opportunityId: 'opp-matrix', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 8, status: 'accepted' },
+      } : {}),
     });
     await assert.doesNotReject(() => backend.executeRecruitmentTransition({
       actorUid, requestId: `matrix-${i.toString().padStart(2, '0')}`, action: 'ADVANCE_CANDIDATE_STAGE', payload: { opportunityId: 'opp-matrix', ...payload },
@@ -390,7 +393,8 @@ test('Career Passport expiry cannot be forced before expiry time', async () => {
 test('joined outcome creates an idempotent five-percent success fee', async () => {
   const calls = installMock({
     'users/emp-1': { role: 'employer' },
-    'opportunities/opp-fee': { id: 'opp-fee', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'accepted', employerName: 'Employer', salaryLPA: 10 },
+    'opportunities/opp-fee': { id: 'opp-fee', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'accepted', employerName: 'Employer', salaryLPA: 7, offerRecordId: 'offer-fee' },
+    'offers/offer-fee': { id: 'offer-fee', opportunityId: 'opp-fee', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 10, status: 'accepted' },
     'campaigns/camp-1': { id: 'camp-1', funnel: {} },
     'students/stu-1': { placementStatus: 'in_process' },
   });
@@ -403,7 +407,26 @@ test('joined outcome creates an idempotent five-percent success fee', async () =
   const fee = body.writes.find((w: any) => w.update.name.includes('/successFees/'));
   assert.ok(fee);
   assert.equal(fee.update.fields.feeRateBps.integerValue, '500');
-  assert.equal(fee.update.fields.feeAmountMinor.integerValue, '50000');
+  assert.equal(fee.update.fields.firstYearCompensationMinor.integerValue, '100000000');
+  assert.equal(fee.update.fields.feeAmountMinor.integerValue, '5000000');
+  assert.equal(fee.update.fields.joinedAt.stringValue.length > 0, true);
+  const placedStudent = body.writes.find((w: any) => w.update.name.endsWith('/students/stu-1'));
+  assert.equal(placedStudent.update.fields.placedSalaryLPA.integerValue, '10');
+});
+
+
+test('joining fails closed without a matching accepted offer and does not create a success fee', async () => {
+  installMock({
+    'users/emp-1': { role: 'employer' },
+    'opportunities/opp-no-offer': { id: 'opp-no-offer', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'accepted', offerRecordId: 'offer-not-accepted' },
+    'offers/offer-not-accepted': { id: 'offer-not-accepted', opportunityId: 'opp-no-offer', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 10, status: 'issued' },
+    'campaigns/camp-1': { id: 'camp-1', funnel: {} },
+    'students/stu-1': { placementStatus: 'in_process' },
+  });
+  await assert.rejects(() => backend.executeRecruitmentTransition({
+    actorUid: 'emp-1', requestId: 'joined-no-acceptance', action: 'ADVANCE_CANDIDATE_STAGE',
+    payload: { opportunityId: 'opp-no-offer', nextStage: 'joined' },
+  }), /matching accepted offer/);
 });
 
 test('candidate projection exposes only current verified evidence and excludes expired or pending evidence', async () => {
