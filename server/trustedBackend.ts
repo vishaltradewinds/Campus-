@@ -22,6 +22,7 @@ async function readTx(n:string,t:string){try{return fromDoc(await request<Doc>(`
 async function commit(t:string,w:Array<{name:string,data:Record<string,unknown>}>){await request(`${BASE}:commit`,{method:'POST',body:JSON.stringify({transaction:t,writes:w.map(x=>({update:toDoc(x.name,x.data)}))})});}
 async function rollback(t:string){try{await request(`${BASE}:rollback`,{method:'POST',body:JSON.stringify({transaction:t})});}catch{}}
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
+const stableJson=(value:any):string=>value===null||typeof value!=='object'?JSON.stringify(value):Array.isArray(value)?`[${value.map(stableJson).join(',')}]`:`{${Object.keys(value).sort().map(key=>`${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
 const clone=<T>(v:T):T=>JSON.parse(JSON.stringify(v));
 const RE=/^[A-Za-z0-9._:-]{8,128}$/;
 
@@ -60,8 +61,11 @@ export async function executeTrustedProfileMutation(input:TrustedProfileMutation
   if(!RE.test(input.requestId))throw new Error('Invalid requestId');
   const t=await begin();
   try{
-   const aid=hash(`${input.requestId}:${input.actorUid}:${input.action}`),an=nameOf('auditEvents',aid),existing=await readTx(an,t);
-   if(existing){await rollback(t);return {replayed:true,auditEventId:aid,ids:[]};}
+   const aid=hash(`${input.requestId}:${input.actorUid}:${input.action}`),an=nameOf('auditEvents',aid),requestFingerprint=hash(stableJson({action:input.action,payload:input.payload||{}})),existing=await readTx(an,t);
+   if(existing){
+    if(existing.actorUid!==input.actorUid||existing.action!==input.action||existing.requestFingerprint!==requestFingerprint){await rollback(t);throw new Error('requestId was already used for a different trusted profile mutation or its original payload cannot be verified');}
+    await rollback(t);return {replayed:true,auditEventId:aid,ids:[]};
+   }
    const actor=await readTx(nameOf('users',input.actorUid),t); if(!actor)throw new Error('Actor record was not found');
    const p=input.payload||{},now=new Date().toISOString(),writes:any[]=[],ids:string[]=[];
    const read=async(c:string,id:string)=>readTx(nameOf(c,id),t);
@@ -162,7 +166,7 @@ export async function executeTrustedProfileMutation(input:TrustedProfileMutation
     }
     default: throw new Error('Unsupported trusted profile mutation');
    }
-   writes.push({name:an,data:{eventId:aid,requestId:input.requestId,actorUid:input.actorUid,actorRole:actor.role,action:input.action,ids,timestamp:now,immutable:true}});
+   writes.push({name:an,data:{eventId:aid,requestId:input.requestId,requestFingerprint,actorUid:input.actorUid,actorRole:actor.role,action:input.action,ids,timestamp:now,immutable:true}});
    await commit(t,writes); return {replayed:false,auditEventId:aid,ids};
   }catch(e){await rollback(t);throw e;}
  });
