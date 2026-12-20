@@ -40,6 +40,7 @@ test("Firebase revocation boundary rejects disabled accounts", () => {
 test("Firebase revocation boundary fails closed for missing or malformed metadata", () => {
   assert.equal(firebaseTokenIsRevoked(tokenWithAuthTime(1_701), undefined, false), true);
   assert.equal(firebaseTokenIsRevoked(tokenWithAuthTime(1_701), "not-a-number", false), true);
+  assert.equal(firebaseTokenIsRevoked(tokenWithAuthTime(1_701), "   ", false), true);
   assert.equal(firebaseTokenIsRevoked(tokenWithAuthTime(1_701), "1700", undefined), true);
   assert.equal(firebaseTokenIsRevoked("not-a-jwt", "1700", false), true);
   assert.equal(firebaseTokenIsRevoked("header.e30.signature", "1700", false), true);
