@@ -686,12 +686,61 @@ test('verified refund webhook transitions a paid invoice to refunded', async () 
     [`razorpayOrderIndex/${indexId}`]: { providerOrderId: 'order-refund-1', invoiceId: 'inv-refund-1' },
     'invoices/inv-refund-1': { id: 'inv-refund-1', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: 'order-refund-1', amountMinor: 450000, currency: 'INR', status: 'paid' },
   });
-  const result = await backend.recordRazorpayWebhook({ eventId: 'evt-refund-001', eventType: 'refund.processed', orderId: 'order-refund-1', paymentId: 'pay-refund-1', status: 'refunded', amountMinor: 450000, currency: 'INR' });
+  const result = await backend.recordRazorpayWebhook({ eventId: 'evt-refund-001', eventType: 'refund.processed', orderId: 'order-refund-1', paymentId: 'pay-refund-1', refundId: 'rfnd-refund-1', refundAmountMinor: 450000, status: 'refunded', amountMinor: 450000, currency: 'INR' });
   assert.deepEqual(result, { replayed: false, quarantined: false });
   const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit);
   const body = JSON.parse(String(commit?.init?.body));
   const invoice = body.writes.find((w: any) => w.update.name.endsWith('/invoices/inv-refund-1'));
   assert.equal(invoice.update.fields.status.stringValue, 'refunded');
+});
+
+test('partial Razorpay refunds accumulate without marking the invoice fully refunded early', async () => {
+  const { createHash } = await import('node:crypto');
+  const orderId = 'order-partial-refund';
+  const indexId = createHash('sha256').update(orderId).digest('hex');
+  const calls = installMock({
+    [`razorpayOrderIndex/${indexId}`]: { providerOrderId: orderId, invoiceId: 'inv-partial-refund' },
+    'invoices/inv-partial-refund': { id: 'inv-partial-refund', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: orderId, amountMinor: 450000, currency: 'INR', status: 'paid', refundedAmountMinor: 0 },
+  });
+  const result = await backend.recordRazorpayWebhook({ eventId: 'evt-partial-refund-001', eventType: 'refund.processed', orderId, paymentId: 'pay-partial-refund', refundId: 'rfnd-partial-1', refundAmountMinor: 100000, status: 'refunded', amountMinor: 450000, currency: 'INR' });
+  assert.deepEqual(result, { replayed: false, quarantined: false });
+  const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit);
+  const body = JSON.parse(String(commit?.init?.body));
+  const invoice = body.writes.find((w: any) => w.update.name.endsWith('/invoices/inv-partial-refund'));
+  assert.equal(invoice.update.fields.status.stringValue, 'partially_refunded');
+  assert.equal(Number(invoice.update.fields.refundedAmountMinor.integerValue), 100000);
+});
+
+test('cumulative Razorpay refunds mark an invoice refunded only at its full amount', async () => {
+  const { createHash } = await import('node:crypto');
+  const orderId = 'order-cumulative-refund';
+  const indexId = createHash('sha256').update(orderId).digest('hex');
+  const calls = installMock({
+    [`razorpayOrderIndex/${indexId}`]: { providerOrderId: orderId, invoiceId: 'inv-cumulative-refund' },
+    'invoices/inv-cumulative-refund': { id: 'inv-cumulative-refund', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: orderId, amountMinor: 450000, currency: 'INR', status: 'partially_refunded', refundedAmountMinor: 100000 },
+  });
+  const result = await backend.recordRazorpayWebhook({ eventId: 'evt-cumulative-refund-002', eventType: 'refund.processed', orderId, paymentId: 'pay-cumulative-refund', refundId: 'rfnd-partial-2', refundAmountMinor: 350000, status: 'refunded', amountMinor: 450000, currency: 'INR' });
+  assert.deepEqual(result, { replayed: false, quarantined: false });
+  const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit);
+  const body = JSON.parse(String(commit?.init?.body));
+  const invoice = body.writes.find((w: any) => w.update.name.endsWith('/invoices/inv-cumulative-refund'));
+  assert.equal(invoice.update.fields.status.stringValue, 'refunded');
+  assert.equal(Number(invoice.update.fields.refundedAmountMinor.integerValue), 450000);
+});
+
+test('failed Razorpay refund event does not change invoice payment status', async () => {
+  const { createHash } = await import('node:crypto');
+  const orderId = 'order-failed-refund';
+  const indexId = createHash('sha256').update(orderId).digest('hex');
+  const calls = installMock({
+    [`razorpayOrderIndex/${indexId}`]: { providerOrderId: orderId, invoiceId: 'inv-failed-refund' },
+    'invoices/inv-failed-refund': { id: 'inv-failed-refund', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: orderId, amountMinor: 450000, currency: 'INR', status: 'paid', refundedAmountMinor: 0 },
+  });
+  const result = await backend.recordRazorpayWebhook({ eventId: 'evt-failed-refund-003', eventType: 'refund.failed', orderId, paymentId: 'pay-failed-refund', refundId: 'rfnd-failed-1', refundAmountMinor: 100000, status: 'refund_failed', amountMinor: 450000, currency: 'INR' });
+  assert.deepEqual(result, { replayed: false, quarantined: false });
+  const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit);
+  const body = JSON.parse(String(commit?.init?.body));
+  assert.equal(body.writes.some((w: any) => w.update.name.endsWith('/invoices/inv-failed-refund')), false);
 });
 
 test('commercial reconciliation proposal is super-admin only and records evidence hash', async () => {
