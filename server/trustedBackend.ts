@@ -341,6 +341,46 @@ export async function recordRazorpayWebhook(input:{eventId:string;eventType:stri
  }catch(e){await rollback(t);throw e;}
 }
 
+export async function getAuthorizedMatchInsightContext(input:{actorUid:string;campaignId:string;studentId:string;firebaseIdToken?:string}):Promise<{requirement:Record<string,any>;profile:Record<string,any>}>{
+ return firebaseIdTokenContext.run(input.firebaseIdToken||'',async()=>{
+  const t=await begin();
+  try{
+   const [actor,campaign,student]=await Promise.all([
+    readTx(nameOf('users',input.actorUid),t),
+    readTx(nameOf('campaigns',input.campaignId),t),
+    readTx(nameOf('students',input.studentId),t),
+   ]);
+   if(!actor||actor.role!=='employer')throw new Error('Only an employer can request candidate match insights');
+   if(!campaign||campaign.employerId!==input.actorUid)throw new Error('Employer is not authorized for this campaign');
+   if(!student)throw new Error('Candidate profile was not found');
+   const consent=student.campaignConsents?.[input.campaignId];
+   if(!consent||consent.status!=='approved'||consent.employerId!==campaign.employerId)throw new Error('Explicit candidate consent for this campaign is required');
+   const source=campaign.requirement||{};
+   const requirement:Record<string,any>={};
+   for(const key of ['role','vacancies','education','graduationYears','branches','requiredSkills','experienceLevel','locations','salaryMinLPA','salaryMaxLPA','joiningWindow','assessmentRequirements','selectionProcess']){
+    if(source[key]!==undefined)requirement[key]=source[key];
+   }
+   if(!requirement.role)throw new Error('Campaign has no authoritative hiring requirement');
+   const profile:Record<string,any>={candidateType:student.candidateType||'unknown'};
+   if(consent.academicDataShared){
+    profile.program=student.program||'';
+    profile.branch=student.branch||'';
+    profile.graduationYear=student.graduationYear||0;
+    profile.cgpa=student.cgpa||0;
+   }
+   if(consent.skillBenchmarksShared){
+    const evidenceIds=Array.isArray(student.evidenceIds)?student.evidenceIds:[];
+    const records=(await Promise.all(evidenceIds.map((id:string)=>readTx(nameOf('careerEvidence',id),t)))).filter(Boolean) as any[];
+    profile.verifiedSkills=records.filter((e:any)=>e.status==='verified'&&e.studentId===input.studentId&&e.claimType==='skill'&&(!e.expiresAt||new Date(e.expiresAt).getTime()>Date.now())).map((e:any)=>({claimKey:e.claimKey,claimValue:e.claimValue,sourceType:e.sourceType,reviewedAt:e.reviewedAt,expiresAt:e.expiresAt||null}));
+   }
+   if(consent.projectReposShared)profile.projects=Array.isArray(student.projects)?student.projects:[];
+   if(consent.contactInfoShared)profile.email=student.email||'';
+   await rollback(t);
+   return {requirement,profile};
+  }catch(error){await rollback(t);throw error;}
+ });
+}
+
 export async function provisionCandidateProjection(input:CandidateProjectionRequest & {firebaseIdToken?:string}):Promise<{projectionId:string;replayed:boolean}>{
  return firebaseIdTokenContext.run(input.firebaseIdToken || '', async()=>{ if(!RE.test(input.requestId))throw new Error('Invalid requestId'); const t=await begin(); try{
   const [actor,campaign,student]=await Promise.all([readTx(nameOf('users',input.actorUid),t),readTx(nameOf('campaigns',input.campaignId),t),readTx(nameOf('students',input.studentId),t)]);
