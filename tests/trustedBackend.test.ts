@@ -430,6 +430,22 @@ test('joining fails closed without a matching accepted offer and does not create
   }), /matching accepted offer/);
 });
 
+
+test('joining fails closed when a legacy success fee does not match the accepted offer', async () => {
+  installMock({
+    'users/emp-1': { role: 'employer' },
+    'opportunities/opp-legacy-fee': { id: 'opp-legacy-fee', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'accepted', offerRecordId: 'offer-legacy-fee' },
+    'offers/offer-legacy-fee': { id: 'offer-legacy-fee', opportunityId: 'opp-legacy-fee', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 10, status: 'accepted' },
+    'successFees/legacy-fee-id': { id: 'legacy-fee-id', compensationMinor: 1000000, feeRateBps: 500, feeAmountMinor: 50000, currency: 'INR' },
+    'campaigns/camp-1': { id: 'camp-1', funnel: {} },
+    'students/stu-1': { placementStatus: 'in_process' },
+  });
+  await assert.rejects(() => backend.executeRecruitmentTransition({
+    actorUid: 'emp-1', requestId: 'joined-legacy-fee', action: 'ADVANCE_CANDIDATE_STAGE',
+    payload: { opportunityId: 'opp-legacy-fee', nextStage: 'joined' },
+  }), /finance reconciliation is required/);
+});
+
 test('candidate projection exposes only current verified evidence and excludes expired or pending evidence', async () => {
   const calls = installMock({
     'users/emp-1': { role: 'employer' },
