@@ -51,3 +51,10 @@ Do not request or commit credentials. Do not test against production identities.
 ## 6. Change log
 
 - **20 Dec 2026:** Recorded exact-head CI #911 and Production Gate #958 as passed. Corrected the description of Firestore role authority and retained production HOLD.
+
+
+## 7. Supplemental authorization and privacy remediation — 21 Dec 2026
+
+The payment-integrity PR now adds Firestore Rules checks for current institution empanelment and employer verification, campaign-scoped candidate consent for opportunity reads, and consent-gated employer recruitment transitions. The `SUBMIT_CONSENT` backend operation writes the student consent record and opportunity state atomically. Candidate-identifying opportunity data is no longer copied into campaign documents; legacy campaign documents containing the prior `candidateOpportunities` field are denied to employer/institution readers until approved cleanup removes that field.
+
+New emulator and trusted-backend regression tests were added but have **not yet been run**; previous green workflow results predate these changes. No live Firebase data migration, production IAM change, or deployment was performed. See `nt-f01-f02-source-review.md` for the source remediation record and remaining assurance gates.
