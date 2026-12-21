@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { quoteHiringCampaign } from '../src/lib/commercial';
 
 const PROJECT_ID = process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
 const DATABASE = process.env.FIREBASE_DATABASE_ID || '(default)';
@@ -276,7 +277,23 @@ export async function authorizeEmployerDemandParsing(actorUid:string,firebaseIdT
  });
 }
 export async function authorizeCommercialCampaign(actorUid:string,campaignId:string,firebaseIdToken?:string){
- return firebaseIdTokenContext.run(firebaseIdToken||'',async()=>{ const t=await begin(); try{ const actor=await readTx(nameOf('users',actorUid),t); const campaign=await readTx(nameOf('campaigns',campaignId),t); if(!actor||actor.role!=='employer')throw new Error('Only an employer can purchase a hiring campaign'); if(!campaign)throw new Error('Campaign was not found'); if(campaign.employerId!==actorUid)throw new Error('Employer is not authorized for this campaign'); await rollback(t); return {campaignId}; }catch(e){await rollback(t);throw e;} });
+ return firebaseIdTokenContext.run(firebaseIdToken||'',async()=>{
+  const t=await begin();
+  try{
+   const actor=await readTx(nameOf('users',actorUid),t),campaign=await readTx(nameOf('campaigns',campaignId),t);
+   if(!actor||actor.role!=='employer')throw new Error('Only an employer can purchase a hiring campaign');
+   if(!campaign)throw new Error('Campaign was not found');
+   if(campaign.employerId!==actorUid)throw new Error('Employer is not authorized for this campaign');
+   const institutionIds=Array.isArray(campaign.targetedInstitutionIds)?[...new Set(campaign.targetedInstitutionIds.filter((id:any)=>typeof id==='string'&&id.trim()))]:[];
+   const vacancies=campaign.requirement?.vacancies;
+   if(institutionIds.length<1||!Number.isSafeInteger(vacancies)||vacancies<1||vacancies>100000)throw new Error('Campaign has no valid authoritative institution or vacancy quantities');
+   const description=String(campaign.requirement?.role||campaign.title||'Hiring campaign').trim().slice(0,500);
+   if(!description)throw new Error('Campaign has no billable description');
+   const quote=quoteHiringCampaign({institutions:institutionIds.length,vacancies,currency:'INR'});
+   await rollback(t);
+   return {campaignId,institutions:institutionIds.length,vacancies,description,quote};
+  }catch(e){await rollback(t);throw e;}
+ });
 }
 
 export interface CommercialOrderReservationInput { actorUid:string; requestId:string; invoiceId:string; ownerUid:string; amountMinor:number; currency:string; description:string; campaignId?:string; firebaseIdToken?:string }
@@ -290,7 +307,19 @@ export async function reserveCommercialOrder(input:CommercialOrderReservationInp
   if(!Number.isInteger(input.amountMinor)||input.amountMinor<=0)throw new Error('Invoice amount must be a positive integer in minor currency units');
   const t=await begin(); try{
    const actor=await readTx(nameOf('users',input.actorUid),t); if(!actor||!['employer','institution','super_admin'].includes(actor.role))throw new Error('Commercial invoicing is not authorized');
-   if(input.campaignId){const campaign=await readTx(nameOf('campaigns',input.campaignId),t);if(!campaign)throw new Error('Campaign was not found');if(actor.role==='employer'&&campaign.employerId!==input.actorUid)throw new Error('Employer is not authorized for this campaign');}
+   if(input.campaignId){
+    const campaign=await readTx(nameOf('campaigns',input.campaignId),t);
+    if(!campaign)throw new Error('Campaign was not found');
+    if(actor.role==='employer'&&campaign.employerId!==input.actorUid)throw new Error('Employer is not authorized for this campaign');
+    if(actor.role==='employer'){
+     const institutionIds=Array.isArray(campaign.targetedInstitutionIds)?[...new Set(campaign.targetedInstitutionIds.filter((id:any)=>typeof id==='string'&&id.trim()))]:[];
+     const vacancies=campaign.requirement?.vacancies;
+     if(institutionIds.length<1||!Number.isSafeInteger(vacancies)||vacancies<1||vacancies>100000)throw new Error('Campaign has no valid authoritative institution or vacancy quantities');
+     const description=String(campaign.requirement?.role||campaign.title||'Hiring campaign').trim().slice(0,500);
+     const quote=quoteHiringCampaign({institutions:institutionIds.length,vacancies,currency:'INR'});
+     if(input.amountMinor!==quote.totalMinor||input.currency.toUpperCase()!=='INR'||input.description!==description)throw new Error('Commercial order amount or description does not match the authoritative campaign quote');
+    }
+   }
    const id=commercialRequestId(input.actorUid,input.requestId),path=nameOf('commercialOrderRequests',id),existing=await readTx(path,t),requestHash=commercialRequestHash(input);
    if(existing){
     if(existing.requestHash!==requestHash)throw new Error('requestId was already used for a different commercial order');
