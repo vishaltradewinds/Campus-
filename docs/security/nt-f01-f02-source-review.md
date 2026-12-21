@@ -41,7 +41,8 @@
 - Reconciliation functions use server workload identity but independently validate the administrator's stored role. Approval rejects self-approval and requires a pending proposal and matching evidence.
 - Match-insight context is reconstructed server-side after checking employer role, campaign ownership, and approved consent; client-supplied profile and requirement objects are not accepted by that route.
 - Candidate-profile reads require the requesting employer to match the profile's `employerId` and current approved campaign consent for that same employer.
-- Candidate projection writes are rebuilt from currently approved consent scopes; regression coverage checks that stale fields are scrubbed after consent is narrowed.
+- Candidate projection writes are rebuilt from currently approved consent scopes. Projection reads now require the exact `consentUpdatedAt` version used to build the projection to match the student's current campaign-consent version; revocation, scope edits, and later re-consent invalidate stale materialized fields until a fresh projection is provisioned.
+- Recruitment transition and Career Passport evidence replay now bind request IDs to actor/action/payload fingerprints; candidate projection replay also binds the exact consent scope. Reuse with a conflicting payload fails closed.
 - Direct client writes to career evidence, offers, audit events, requirements, campaigns, calls, opportunities, and commercial records are denied by the inspected rules.
 
 ### Residual concerns
