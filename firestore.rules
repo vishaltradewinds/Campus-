@@ -66,7 +66,7 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /campaigns/{campaignId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (isEmpanelledInstitution() && resource.data.targetedInstitutionIds.hasAny([request.auth.uid]));
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid && !resource.data.keys().hasAny(['candidateOpportunities'])) || (isEmpanelledInstitution() && resource.data.targetedInstitutionIds.hasAny([request.auth.uid]));
       allow create, update, delete: if false;
     }
     match /calls/{callId} {
