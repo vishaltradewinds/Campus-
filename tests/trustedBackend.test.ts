@@ -830,9 +830,11 @@ test('concurrent duplicate Razorpay refund deliveries allow one commit and surfa
       return new Response(JSON.stringify({ error: { status: 'ABORTED', message: 'Concurrent transaction changed a document read by this transaction' } }), { status: 409 });
     }
     if (url.includes(':rollback')) return new Response('{}', { status: 200 });
-    const match = url.match(/documents\/(.+?)\?transaction=/);
-    if (!match) return new Response('{}', { status: 404 });
-    const key = decodeURIComponent(match[1]);
+    const documentsMarker = 'documents/';
+    const documentsStart = url.indexOf(documentsMarker);
+    const transactionQuery = url.indexOf('?transaction=', documentsStart);
+    if (documentsStart < 0 || transactionQuery < 0) return new Response('{}', { status: 404 });
+    const key = decodeURIComponent(url.slice(documentsStart + documentsMarker.length, transactionQuery));
     const data = docs[key];
     if (!data) return new Response(JSON.stringify({ error: { message: 'not found' } }), { status: 404 });
     return new Response(JSON.stringify(firestoreDoc(key, data)), { status: 200, headers: { 'content-type': 'application/json' } });
