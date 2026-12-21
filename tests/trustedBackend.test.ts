@@ -19,9 +19,11 @@ function installMock(docs: Record<string, Doc | null>) {
     if (url.includes('identitytoolkit.googleapis.com') && url.endsWith('accounts:update')) return new Response(JSON.stringify({ localId: 'target-1' }), { status: 200, headers: { 'content-type': 'application/json' } });
     if (url.includes(':commit')) return new Response(JSON.stringify({ commitTime: new Date().toISOString(), writeResults: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
     if (url.includes(':rollback')) return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
-    const match = url.match(/documents\/(.+?)\?transaction=/);
-    if (!match) return new Response('{}', { status: 404 });
-    const key = decodeURIComponent(match[1]); const data = docs[key];
+    const documentsMarker = 'documents/';
+    const documentsStart = url.indexOf(documentsMarker);
+    const transactionQuery = url.indexOf('?transaction=', documentsStart);
+    if (documentsStart < 0 || transactionQuery < 0) return new Response('{}', { status: 404 });
+    const key = decodeURIComponent(url.slice(documentsStart + documentsMarker.length, transactionQuery));
     if (!data) return new Response(JSON.stringify({ error: { message: 'not found' } }), { status: 404 });
     return new Response(JSON.stringify(firestoreDoc(key, data)), { status: 200, headers: { 'content-type': 'application/json' } });
   };
