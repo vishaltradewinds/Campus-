@@ -604,7 +604,7 @@ test('consent decisions reject string and other non-boolean values', async () =>
 test('commercial order reservation is persisted before any provider order can be created', async () => {
   const calls = installMock({
     'users/emp-pay': { role: 'employer' },
-    'campaigns/camp-pay': { employerId: 'emp-pay' },
+    'campaigns/camp-pay': { employerId: 'emp-pay', targetedInstitutionIds: ['inst-1', 'inst-2'], requirement: { role: 'Hiring campaign', vacancies: 30 } },
   });
   const input = { actorUid: 'emp-pay', requestId: 'payment-request-001', invoiceId: 'inv-payment-001', ownerUid: 'emp-pay', amountMinor: 450000, currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay' };
   const result = await backend.reserveCommercialOrder(input);
@@ -623,7 +623,7 @@ test('commercial order request replay returns existing order and rejects changed
   const id = createHash('sha256').update('emp-pay:payment-request-002:RAZORPAY_ORDER').digest('hex');
   const calls = installMock({
     'users/emp-pay': { role: 'employer' },
-    'campaigns/camp-pay': { employerId: 'emp-pay' },
+    'campaigns/camp-pay': { employerId: 'emp-pay', targetedInstitutionIds: ['inst-1', 'inst-2'], requirement: { role: 'Hiring campaign', vacancies: 30 } },
     [`commercialOrderRequests/${id}`]: { requestHash, invoiceId: 'inv-existing', status: 'created', providerOrderId: 'order-existing' },
   });
   const input = { actorUid: 'emp-pay', requestId: 'payment-request-002', invoiceId: 'inv-new-random', ownerUid: 'emp-pay', amountMinor: 450000, currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay' };
@@ -1169,7 +1169,7 @@ test('commercial campaign quote is derived from authoritative campaign records',
   assert.equal(authorized.institutions, 2);
   assert.equal(authorized.vacancies, 12);
   assert.equal(authorized.description, 'Backend Engineer');
-  assert.equal(authorized.quote.totalMinor, 2_500_000 + (2 * 25_000) + (12 * 5_000));
+  assert.equal(authorized.quote.totalMinor, 250_000 + (2 * 25_000) + (12 * 5_000));
 });
 
 test('commercial campaign quote rejects missing or invalid authoritative quantities', async () => {
