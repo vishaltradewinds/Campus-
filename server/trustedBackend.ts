@@ -255,13 +255,23 @@ export async function submitCareerEvidence(input:CareerEvidenceRequest & {fireba
    ]);
    if(!actor||!student) throw new Error('Required identity records were not found');
    if(actor.role!=='student' || input.actorUid!==input.studentId) throw new Error('Only the student may submit personal Career Passport evidence'); if(input.sourceType!=='student_submission') throw new Error('Student evidence submissions must use student_submission as the source type');
-   if(existing){await rollback(t);return {evidenceId:input.evidenceId,replayed:true};}
+   const requestFingerprint=hash(stableJson({studentId:input.studentId,claimType:input.claimType,claimKey:input.claimKey,claimValue:input.claimValue,sourceType:input.sourceType,sourceId:input.sourceId||'',evidenceUri:input.evidenceUri||'',expiresAt:input.expiresAt||''}));
+   const auditIdValue=hash(input.requestId+':'+input.actorUid+':CAREER_EVIDENCE_SUBMITTED'),auditPath=nameOf('auditEvents',auditIdValue),priorAudit=await readTx(auditPath,t);
+   if(priorAudit){
+    if(priorAudit.actorUid!==input.actorUid||priorAudit.evidenceId!==input.evidenceId||priorAudit.requestFingerprint!==requestFingerprint){await rollback(t);throw new Error('requestId was already used for different career evidence or its original payload cannot be verified');}
+    await rollback(t);return {evidenceId:input.evidenceId,replayed:true};
+   }
+   if(existing){
+    const sameEvidence=existing.studentId===input.studentId&&existing.claimType===input.claimType&&existing.claimKey===input.claimKey&&existing.claimValue===input.claimValue&&existing.sourceType===input.sourceType&&String(existing.sourceId||'')===String(input.sourceId||'')&&String(existing.evidenceUri||'')===String(input.evidenceUri||'')&&String(existing.expiresAt||'')===String(input.expiresAt||'');
+    await rollback(t);
+    if(!sameEvidence)throw new Error('Evidence identifier is already bound to a different evidence record');
+    return {evidenceId:input.evidenceId,replayed:true};
+   }
    const now=new Date().toISOString();
    const lineageHash=hash(JSON.stringify({studentId:input.studentId,claimType:input.claimType,claimKey:input.claimKey,claimValue:input.claimValue,sourceType:input.sourceType,sourceId:input.sourceId||'',evidenceUri:input.evidenceUri||'',submittedAt:now}));
    const evidence={id:input.evidenceId,studentId:input.studentId,claimType:input.claimType,claimKey:input.claimKey,claimValue:input.claimValue,sourceType:input.sourceType,sourceId:input.sourceId||'',evidenceUri:input.evidenceUri||'',submittedAt:now,status:'submitted',expiresAt:input.expiresAt||'',lineageHash};
-   const auditIdValue=hash(input.requestId+':'+input.actorUid+':CAREER_EVIDENCE_SUBMITTED');
-   const audit={eventId:auditIdValue,requestId:input.requestId,actorUid:input.actorUid,actorRole:actor.role,subjectStudentId:input.studentId,action:'CAREER_EVIDENCE_SUBMITTED',evidenceId:input.evidenceId,timestamp:now,immutable:true};
-   await commit(t,[{name:nameOf('careerEvidence',input.evidenceId),data:evidence},{name:nameOf('auditEvents',auditIdValue),data:audit}]);
+   const audit={eventId:auditIdValue,requestId:input.requestId,requestFingerprint,actorUid:input.actorUid,actorRole:actor.role,subjectStudentId:input.studentId,action:'CAREER_EVIDENCE_SUBMITTED',evidenceId:input.evidenceId,timestamp:now,immutable:true};
+   await commit(t,[{name:nameOf('careerEvidence',input.evidenceId),data:evidence},{name:auditPath,data:audit}]);
    return {evidenceId:input.evidenceId,replayed:false};
   }catch(e){await rollback(t);throw e;}
  });
