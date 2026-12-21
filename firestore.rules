@@ -42,7 +42,7 @@ service cloud.firestore {
     match /students/{studentId} {
       allow read: if isOwner(studentId) || isSuperAdmin() || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid);
       allow create: if isOwner(studentId) && hasRole('student') && !request.resource.data.keys().hasAny(['id', 'platformVerificationStatus', 'institutionVerificationStatus', 'verificationNotes', 'campaignConsents', 'consentAuditTrail', 'evidenceIds', 'placementStatus', 'placedCompany', 'placedSalaryLPA']);
-      allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'platformVerificationStatus', 'institutionVerificationStatus', 'verificationNotes', 'campaignConsents', 'consentAuditTrail', 'evidenceIds', 'placementStatus', 'placedCompany', 'placedSalaryLPA']) && (isSuperAdmin() || (isOwner(studentId) && hasRole('student'))) || (hasRole('institution') && resource.data.institutionId == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['institutionVerificationStatus', 'verificationNotes', 'updatedAt']));
+      allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'platformVerificationStatus', 'institutionVerificationStatus', 'verificationNotes', 'campaignConsents', 'consentAuditTrail', 'evidenceIds', 'placementStatus', 'placedCompany', 'placedSalaryLPA']) && (isSuperAdmin() || (isOwner(studentId) && hasRole('student'))) || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['institutionVerificationStatus', 'verificationNotes', 'updatedAt']));
       allow delete: if isSuperAdmin();
     }
     match /careerEvidence/{evidenceId} {
