@@ -48,6 +48,7 @@ export const EmployerPortal: React.FC = () => {
     getStudentMatchesForRequirement,
     sendCallForTalent,
     resolveCallCounter,
+    reviewCandidateAssessment,
     advanceCandidateStage,
   } = useTalentNetwork();
 
@@ -87,6 +88,11 @@ export const EmployerPortal: React.FC = () => {
     notes: '',
   });
   const [scorecardSuccessToast, setScorecardSuccessToast] = useState<string | null>(null);
+  const [assessmentReviewCandidate, setAssessmentReviewCandidate] = useState<{ opportunity: any; studentName: string; institutionName: string; role: string } | null>(null);
+  const [assessmentReviewScore, setAssessmentReviewScore] = useState(70);
+  const [assessmentReviewDecision, setAssessmentReviewDecision] = useState<'' | 'pass' | 'fail'>('');
+  const [assessmentReviewNotes, setAssessmentReviewNotes] = useState('');
+  const [assessmentReviewError, setAssessmentReviewError] = useState<string | null>(null);
 
   const activeRequirement =
     requirements.find((r) => r.id === selectedReqId) || requirements[0] || null;
@@ -206,6 +212,30 @@ export const EmployerPortal: React.FC = () => {
     setCallSuccessMessage(`Batch Action Executed: Advanced ${count || selectedCandidateIds.length} candidate(s) to "${targetStage.toUpperCase()}"!`);
     setSelectedCandidateIds([]);
     setTimeout(() => setCallSuccessMessage(null), 5000);
+  };
+
+  const handleOpenAssessmentReview = (candidate: { opportunity: any; studentName: string; institutionName: string; role: string }) => {
+    setAssessmentReviewCandidate(candidate);
+    setAssessmentReviewScore(70);
+    setAssessmentReviewDecision('');
+    setAssessmentReviewNotes('');
+    setAssessmentReviewError(null);
+  };
+
+  const handleSubmitAssessmentReview = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!assessmentReviewCandidate || !assessmentReviewDecision || assessmentReviewNotes.trim().length < 10) {
+      setAssessmentReviewError('Select a pass/fail decision and provide meaningful review notes.');
+      return;
+    }
+    try {
+      await reviewCandidateAssessment(assessmentReviewCandidate.opportunity.id, assessmentReviewScore, assessmentReviewDecision, assessmentReviewNotes.trim());
+      setAssessmentReviewCandidate(null);
+      setCallSuccessMessage(assessmentReviewDecision === 'pass' ? 'Assessment review passed. The candidate is now eligible for shortlisting.' : 'Assessment review recorded as not passed.');
+    } catch (error) {
+      console.error('Assessment review failed', error);
+      setAssessmentReviewError('Assessment review could not be saved. Refresh the opportunity and retry.');
+    }
   };
 
   const handleOpenScorecard = (candidate: {
@@ -1059,13 +1089,24 @@ export const EmployerPortal: React.FC = () => {
                         Profile
                       </button>
 
-                      {!visibilityDenied && activeOpp && activeOpp.stage === 'assessment_completed' && (
+                      {!visibilityDenied && activeOpp && activeOpp.stage === 'assessment_completed' && activeOpp.assessmentStatus !== 'reviewed' && (
+                        <button
+                          onClick={() => handleOpenAssessmentReview({ opportunity: activeOpp, studentName: student.name, institutionName: student.institutionName, role: activeOpp.role || activeRequirement?.role || 'Candidate Assessment' })}
+                          className="px-2.5 py-1 text-xs font-mono font-bold uppercase bg-indigo-600 hover:bg-indigo-700 text-white transition-all cursor-pointer"
+                        >
+                          Review Assessment
+                        </button>
+                      )}
+                      {!visibilityDenied && activeOpp && activeOpp.stage === 'assessment_completed' && activeOpp.assessmentStatus === 'reviewed' && activeOpp.assessmentReviewDecision === 'pass' && (
                         <button
                           onClick={() => advanceCandidateStage(activeOpp.id, 'shortlisted')}
                           className="px-2.5 py-1 text-xs font-mono font-bold uppercase bg-indigo-600 hover:bg-indigo-700 text-white transition-all cursor-pointer"
                         >
                           Shortlist
                         </button>
+                      )}
+                      {!visibilityDenied && activeOpp && activeOpp.stage === 'assessment_completed' && activeOpp.assessmentStatus === 'reviewed' && activeOpp.assessmentReviewDecision === 'fail' && (
+                        <span className="px-2.5 py-1 text-[10px] font-mono font-bold uppercase border border-rose-300 text-rose-700">Assessment not passed</span>
                       )}
 
                       {!visibilityDenied && activeOpp && activeOpp.stage === 'shortlisted' && (
@@ -1347,6 +1388,41 @@ export const EmployerPortal: React.FC = () => {
       )}
 
       {/* Structured Interview Evaluation Scorecard Modal */}
+      {assessmentReviewCandidate && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white max-w-xl w-full border border-slate-300 shadow-2xl text-slate-900">
+            <div className="p-5 border-b border-slate-300 flex items-center justify-between">
+              <div>
+                <h3 className="font-black uppercase text-base">Human Assessment Review</h3>
+                <p className="text-[10px] font-mono text-slate-500">{assessmentReviewCandidate.studentName} · {assessmentReviewCandidate.institutionName} · {assessmentReviewCandidate.role}</p>
+              </div>
+              <button type="button" onClick={() => setAssessmentReviewCandidate(null)} className="text-slate-500 hover:text-slate-900">✕</button>
+            </div>
+            <form onSubmit={handleSubmitAssessmentReview} className="p-5 space-y-4">
+              <p className="text-xs text-slate-600">Review the submitted assessment response against the campaign's stated requirements. This is a human-entered evaluation; the platform does not infer a score from response length.</p>
+              <label className="block text-xs font-mono font-bold">Reviewer score: {assessmentReviewScore}/100
+                <input type="range" min="0" max="100" step="1" value={assessmentReviewScore} onChange={(e) => setAssessmentReviewScore(Number(e.target.value))} className="w-full mt-2" />
+              </label>
+              <label className="block text-xs font-mono font-bold">Decision
+                <select value={assessmentReviewDecision} onChange={(e) => setAssessmentReviewDecision(e.target.value as '' | 'pass' | 'fail')} className="w-full mt-1 p-2 border border-slate-300 bg-white">
+                  <option value="">Select decision</option>
+                  <option value="pass">Pass — eligible for shortlisting</option>
+                  <option value="fail">Fail — do not shortlist</option>
+                </select>
+              </label>
+              <label className="block text-xs font-mono font-bold">Review notes
+                <textarea value={assessmentReviewNotes} onChange={(e) => setAssessmentReviewNotes(e.target.value)} minLength={10} maxLength={2000} rows={4} required placeholder="Record evidence-based observations against the assessment criteria..." className="w-full mt-1 p-2 border border-slate-300 bg-white text-xs" />
+              </label>
+              {assessmentReviewError && <div role="alert" className="p-2 border border-red-300 bg-red-50 text-red-700 text-xs">{assessmentReviewError}</div>}
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                <button type="button" onClick={() => setAssessmentReviewCandidate(null)} className="px-3 py-2 border border-slate-300 text-xs font-mono uppercase">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-indigo-600 text-white text-xs font-mono font-bold uppercase">Save human review</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {activeScorecardCandidate && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white max-w-xl w-full border border-slate-300 shadow-2xl overflow-hidden text-slate-900 animate-fadeIn">
