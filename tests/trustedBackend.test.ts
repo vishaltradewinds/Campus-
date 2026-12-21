@@ -1309,3 +1309,32 @@ test('ACTIVATE_STUDENTS never copies pre-consent candidate identity into the emp
   assert.ok(opportunityWrite);
   assert.equal(opportunityWrite.update.fields.studentName.stringValue, 'New Private Candidate', 'identity remains on the consent-gated opportunity record, not the employer-readable campaign document');
 });
+
+test('SUBMIT_CONSENT atomically records campaign-scoped consent for Firestore authorization', async () => {
+  const calls = installMock({
+    'users/student-consent-sync': { role: 'student' },
+    'students/student-consent-sync': {
+      id: 'student-consent-sync',
+      campaignConsents: { 'campaign-consent-sync': { status: 'denied', employerId: 'old-employer' } },
+    },
+    'opportunities/opportunity-consent-sync': {
+      id: 'opportunity-consent-sync', studentId: 'student-consent-sync',
+      employerId: 'employer-consent-sync', campaignId: 'campaign-consent-sync', stage: 'invited',
+    },
+    'campaigns/campaign-consent-sync': { id: 'campaign-consent-sync', funnel: { applicationsConsented: 0 } },
+  });
+  await backend.executeRecruitmentTransition({
+    actorUid: 'student-consent-sync', requestId: 'consent-sync-001', action: 'SUBMIT_CONSENT',
+    payload: { opportunityId: 'opportunity-consent-sync', consented: true },
+  });
+  const commit = calls.find(call => call.url.includes(':commit'));
+  assert.ok(commit);
+  const body = JSON.parse(String(commit?.init?.body));
+  const studentWrite = body.writes.find((write: any) => write.update?.name?.endsWith('/students/student-consent-sync'));
+  const opportunityWrite = body.writes.find((write: any) => write.update?.name?.endsWith('/opportunities/opportunity-consent-sync'));
+  assert.equal(studentWrite.update.fields.campaignConsents.mapValue.fields['campaign-consent-sync'].mapValue.fields.status.stringValue, 'approved');
+  assert.equal(studentWrite.update.fields.campaignConsents.mapValue.fields['campaign-consent-sync'].mapValue.fields.employerId.stringValue, 'employer-consent-sync');
+  assert.equal(opportunityWrite.update.fields.stage.stringValue, 'assessment_pending');
+  assert.equal(opportunityWrite.update.fields.consentedAt.stringValue.length > 0, true);
+  assert.equal(body.writes.length, 3, 'student consent, opportunity state and campaign funnel must commit atomically');
+});
