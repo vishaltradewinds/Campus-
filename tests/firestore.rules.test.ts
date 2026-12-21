@@ -256,6 +256,7 @@ test('only empanelled institutions can read associated student and recruitment r
     'students/student-owned-by-institution': { id: 'student-owned-by-institution', institutionId: uid },
     'offers/offer-owned-by-institution': { id: 'offer-owned-by-institution', institutionId: uid },
     'campaigns/campaign-targeted-to-institution': { id: 'campaign-targeted-to-institution', targetedInstitutionIds: [uid] },
+    'campaigns/campaign-with-candidate-privacy-leak': { id: 'campaign-with-candidate-privacy-leak', targetedInstitutionIds: [uid], candidateOpportunities: [{ studentName: 'Private Candidate' }] },
     'calls/call-owned-by-institution': { id: 'call-owned-by-institution', institutionId: uid },
     'opportunities/opportunity-owned-by-institution': { id: 'opportunity-owned-by-institution', institutionId: uid, employerId: 'employer-1', studentId: 'student-1', stage: 'invited' },
   });
@@ -263,6 +264,7 @@ test('only empanelled institutions can read associated student and recruitment r
     ['students', 'student-owned-by-institution'],
     ['offers', 'offer-owned-by-institution'],
     ['campaigns', 'campaign-targeted-to-institution'],
+    ['campaigns', 'campaign-with-candidate-privacy-leak'],
     ['calls', 'call-owned-by-institution'],
     ['opportunities', 'opportunity-owned-by-institution'],
   ] as const;
@@ -290,7 +292,11 @@ test('only empanelled institutions can read associated student and recruitment r
   await seed({ [`institutions/${uid}`]: { id: uid, empanelmentStatus: 'empanelled' } });
   const empanelledDb = roleContext(uid, 'institution').firestore();
   for (const [collectionName, documentId] of paths) {
-    await assertSucceeds(getDoc(doc(empanelledDb, collectionName, documentId)));
+    if (collectionName === 'campaigns' && documentId === 'campaign-with-candidate-privacy-leak') {
+      await assertFails(getDoc(doc(empanelledDb, collectionName, documentId)));
+    } else {
+      await assertSucceeds(getDoc(doc(empanelledDb, collectionName, documentId)));
+    }
   }
   await assertSucceeds(getDocs(query(collection(empanelledDb, 'students'), where('institutionId', '==', uid))));
   await assertSucceeds(getDocs(query(collection(empanelledDb, 'campaigns'), where('targetedInstitutionIds', 'array-contains', uid))));
