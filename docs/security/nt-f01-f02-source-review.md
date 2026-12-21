@@ -73,3 +73,30 @@ The Production Gate included typecheck, regression tests, dependency audit, Fire
 ## Release decision
 
 NT-F01 and NT-F02 remain open/not verified for production. This document records source findings only. It does not authorize production changes, manual database edits, merging, or deployment.
+
+
+## Supplemental authorization and candidate-privacy remediation — 21 Dec 2026
+
+An AI-assisted adversarial review of PR #42 identified direct Firestore access paths that were not covered by the earlier trusted-backend verification checks. Source remediation has now been implemented on the existing `security/payment-integrity` branch; the newly added regression tests are **not yet executed** and remain pending exact-head validation.
+
+### Implemented in source
+
+- Firestore student verification writes now require the caller's current institution profile to exist and have `empanelmentStatus == 'empanelled'`.
+- Institution reads of students, offers, campaigns, calls, and opportunities now require the same current empanelment state. Missing, pending, and rejected profiles fail closed.
+- Employer reads of candidate profiles and offers now require the employer profile to exist and have `verificationStatus == 'verified'`. Candidate profile reads additionally require current campaign-specific approved consent bound to that employer.
+- Employer reads of opportunities require a current approved campaign consent record, a matching employer ID, an explicit opportunity `consentedAt` marker, and a non-declined recruitment stage.
+- `SUBMIT_CONSENT` now atomically updates the student's campaign consent record, the opportunity state, and the campaign funnel. Employer and institution recruitment transitions that disclose or progress a candidate require current campaign consent.
+- Candidate-identifying opportunity records are no longer copied into the employer-readable campaign `candidateOpportunities` array. Campaign reads by employers and institutions fail closed while that legacy field exists.
+
+### Legacy-data handling
+
+Existing campaign documents that contain `candidateOpportunities` are intentionally unreadable to employers and institutions until the redundant candidate-identifying field is removed through an approved, audited data-maintenance process. New activation operations remove the field when updating a campaign. **No live Firestore data migration or production database operation has been performed or authorized in this work.** Before release, the data owner must inventory affected campaign documents and approve a non-production rehearsal and controlled cleanup plan. Do not manually edit production documents or bypass the trusted workflow.
+
+### Validation state
+
+- Source changes and regression-test additions are committed to the existing PR branch.
+- New Firestore Rules emulator and trusted-backend tests have not yet been run; they will be executed only after the engineering batch is complete.
+- Previous green CI and Production Gate runs predate these changes and do not qualify this source state.
+- Production IAM, deployed Firebase assurance, Razorpay provider-side permissions, operational controls, and independent human security review remain separate open gates.
+
+**Disposition: source remediation implemented; exact-head tests and CI pending; PR remains draft/open/unmerged; Production HOLD.**
