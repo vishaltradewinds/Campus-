@@ -828,7 +828,7 @@ test('concurrent duplicate Razorpay refund deliveries allow one commit and surfa
       return new Response(JSON.stringify({ error: { status: 'ABORTED', message: 'Concurrent transaction changed a document read by this transaction' } }), { status: 409 });
     }
     if (url.includes(':rollback')) return new Response('{}', { status: 200 });
-    const match = url.match(/documents\\/(.+?)\\?transaction=/);
+    const match = url.match(/documents\/(.+?)\?transaction=/);
     if (!match) return new Response('{}', { status: 404 });
     const key = decodeURIComponent(match[1]);
     const data = docs[key];
@@ -845,7 +845,7 @@ test('concurrent duplicate Razorpay refund deliveries allow one commit and surfa
   assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
   assert.equal(results.filter(result => result.status === 'rejected').length, 1);
   const rejected = results.find(result => result.status === 'rejected') as PromiseRejectedResult;
-  assert.match(String(rejected.reason), /Firestore trusted request failed \\(409\\)/);
+  assert.match(String(rejected.reason), /Firestore trusted request failed \(409\)/);
 });
 
 test('Razorpay webhook event ID reuse with a conflicting payload is rejected', async () => {
