@@ -10,7 +10,7 @@ import { parseMatchInsightsJson } from "./src/lib/matchInsights";
 import { provisionCandidateProjection, getAuthorizedMatchInsightContext, executeRecruitmentTransition, executeTrustedProfileMutation, proposeUserRoleChange, approveUserRoleChange, submitCareerEvidence, reserveCommercialOrder, completeCommercialOrder, proposeCommercialOrderReconciliation, approveCommercialOrderReconciliation, authorizeCommercialReconciliationAdmin, authorizeCommercialCampaign, authorizeEmployerDemandParsing, recordRazorpayWebhook, type CommercialOrderProviderEvidence, type RecruitmentTransitionAction, type TrustedProfileMutationAction } from "./server/trustedBackend";
 import { applyBaselineSecurityHeaders } from "./server/securityHeaders";
 import { safeErrorCode } from "./src/lib/safeError";
-import { firebaseTokenIsRevoked } from "./server/authToken";
+import { createFirebaseIdTokenMiddleware } from "./server/authMiddleware";
 
 dotenv.config();
 
@@ -23,37 +23,7 @@ const rateWindowMs = 60_000;
 const rateLimitMax = 20;
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 function rateLimit(req: express.Request, res: express.Response, next: express.NextFunction) { const key = `${req.ip}:${req.path}`; const now = Date.now(); const bucket = rateBuckets.get(key); if (!bucket || bucket.resetAt <= now) { rateBuckets.set(key, { count: 1, resetAt: now + rateWindowMs }); return next(); } bucket.count += 1; if (bucket.count > rateLimitMax) return res.status(429).json({ error: "Too many requests. Try again later." }); return next(); }
-interface VerifiedIdentity { uid: string; email?: string | null }
-async function verifyFirebaseIdToken(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const authorization = req.header("authorization");
-  const token = authorization?.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
-  const apiKey = process.env.FIREBASE_WEB_API_KEY || process.env.VITE_FIREBASE_API_KEY;
-  if (!token || !apiKey) return res.status(401).json({ error: "Authentication required" });
-  try {
-    // Always consult Firebase for the current account revocation boundary.
-    // Do not cache identity results: a cache hit could outlive a role/session revocation.
-    const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ idToken: token })
-    });
-    if (!response.ok) return res.status(401).json({ error: "Invalid or revoked authentication token" });
-    const data = await response.json() as {
-      users?: Array<{ localId?: string; email?: string; validSince?: string; disabled?: boolean }>
-    };
-    const firebaseUser = data.users?.[0];
-    if (!firebaseUser?.localId) return res.status(401).json({ error: "Invalid authentication token" });
-    if (firebaseTokenIsRevoked(token, firebaseUser.validSince, firebaseUser.disabled)) {
-      return res.status(401).json({ error: "Authentication token has been revoked or account is disabled" });
-    }
-    res.locals.identity = { uid: firebaseUser.localId, email: firebaseUser.email };
-    res.locals.firebaseIdToken = token;
-    return next();
-  } catch (error) {
-    console.error("Firebase token verification failed", safeErrorCode(error));
-    return res.status(503).json({ error: "Authentication service unavailable" });
-  }
-}
+const verifyFirebaseIdToken = createFirebaseIdTokenMiddleware();
 type AiMode = "fallback" | "gemini-free" | "ollama";
 const AI_MODE = (process.env.AI_MODE || "fallback") as AiMode;
 const AI_ZERO_COST_ACK = process.env.AI_ZERO_COST_ACK === "true";
