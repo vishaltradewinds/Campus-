@@ -62,6 +62,11 @@ service cloud.firestore {
       allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'platformVerificationStatus', 'institutionVerificationStatus', 'verificationNotes', 'campaignConsents', 'consentAuditTrail', 'evidenceIds', 'placementStatus', 'placedCompany', 'placedSalaryLPA']) && (isSuperAdmin() || (isOwner(studentId) && hasRole('student'))) || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['institutionVerificationStatus', 'verificationNotes', 'updatedAt']));
       allow delete: if isSuperAdmin();
     }
+    // Assessment response bodies are server-owned and retrieved only through the
+    // consent-checking authenticated employer endpoint.
+    match /assessmentSubmissions/{submissionId} {
+      allow read, create, update, delete: if false;
+    }
     match /careerEvidence/{evidenceId} {
       allow read: if isSuperAdmin() || (hasRole('student') && resource.data.studentId == request.auth.uid);
       allow create, update, delete: if false;
