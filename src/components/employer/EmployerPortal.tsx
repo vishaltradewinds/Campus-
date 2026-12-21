@@ -269,9 +269,9 @@ export const EmployerPortal: React.FC = () => {
             <div>
               <div className="flex items-center space-x-2">
                 <h1 className="text-2xl font-black uppercase italic tracking-tight text-slate-900">{currentEmployer.name}</h1>
-                <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-mono font-bold uppercase bg-slate-100 text-indigo-600 border border-slate-300">
+                <span className={`inline-flex items-center px-2 py-0.5 text-[10px] font-mono font-bold uppercase border border-slate-300 ${currentEmployer.verificationStatus === 'verified' ? 'bg-slate-100 text-indigo-600' : 'bg-amber-50 text-amber-700'}`}>
                   <ShieldCheck className="w-3 h-3 mr-1" />
-                  VERIFIED EMPLOYER
+                  {currentEmployer.verificationStatus === 'verified' ? 'VERIFIED EMPLOYER' : currentEmployer.verificationStatus === 'rejected' ? 'VERIFICATION REJECTED' : 'VERIFICATION PENDING'}
                 </span>
               </div>
               <p className="text-xs font-mono text-slate-500 mt-1 flex items-center space-x-3">
@@ -291,7 +291,9 @@ export const EmployerPortal: React.FC = () => {
             <button
               id="create-demand-btn"
               onClick={() => setIsDemandModalOpen(true)}
-              className="inline-flex items-center space-x-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-mono font-black uppercase text-xs tracking-wider transition-all cursor-pointer"
+              disabled={currentEmployer.verificationStatus !== 'verified'}
+              title={currentEmployer.verificationStatus !== 'verified' ? 'Employer verification is required before posting a hiring requirement.' : undefined}
+              className="inline-flex items-center space-x-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-mono font-black uppercase text-xs tracking-wider transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Plus className="w-4 h-4" />
               <span>POST NEW JOB OPENING</span>
