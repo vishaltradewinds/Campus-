@@ -488,7 +488,7 @@ export async function getAuthorizedMatchInsightContext(input:{actorUid:string;ca
     readTx(nameOf('campaigns',input.campaignId),t),
     readTx(nameOf('students',input.studentId),t),
    ]);
-   if(!actor||actor.role!=='employer')throw new Error('Only an employer can request candidate match insights');
+   if(!actor||actor.role!=='employer')throw new Error('Only an employer can request candidate match insights'); await requireVerifiedEmployer(input.actorUid,t);
    if(!campaign||campaign.employerId!==input.actorUid)throw new Error('Employer is not authorized for this campaign');
    if(!student)throw new Error('Candidate profile was not found');
    const consent=student.campaignConsents?.[input.campaignId];
