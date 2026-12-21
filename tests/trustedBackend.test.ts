@@ -766,6 +766,56 @@ test('failed Razorpay refund event does not change invoice payment status', asyn
   assert.equal(body.writes.some((w: any) => w.update.name.endsWith('/invoices/inv-failed-refund')), false);
 });
 
+test('Razorpay refund ID is idempotent across distinct webhook event IDs', async () => {
+  const { createHash } = await import('node:crypto');
+  const orderId = 'order-refund-dedupe';
+  const refundId = 'rfnd-dedupe-1';
+  const indexId = createHash('sha256').update(orderId).digest('hex');
+  const refundIndexId = createHash('sha256').update(refundId).digest('hex');
+  const calls = installMock({
+    [`razorpayOrderIndex/${indexId}`]: { providerOrderId: orderId, invoiceId: 'inv-refund-dedupe' },
+    [`razorpayRefundIndex/${refundIndexId}`]: { refundId, orderId, paymentId: 'pay-refund-dedupe', invoiceId: 'inv-refund-dedupe', refundAmountMinor: 100000 },
+    'invoices/inv-refund-dedupe': { id: 'inv-refund-dedupe', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: orderId, amountMinor: 450000, currency: 'INR', status: 'partially_refunded', refundedAmountMinor: 100000 },
+  });
+  const result = await backend.recordRazorpayWebhook({ eventId: 'evt-refund-dedupe-second', eventType: 'refund.processed', orderId, paymentId: 'pay-refund-dedupe', refundId, refundAmountMinor: 100000, status: 'refunded', amountMinor: 450000, currency: 'INR' });
+  assert.deepEqual(result, { replayed: true, quarantined: false });
+  assert.equal(calls.filter(call => call.url.includes(':commit')).length, 0);
+});
+
+test('Razorpay refund ID reused with conflicting amount is quarantined without changing invoice', async () => {
+  const { createHash } = await import('node:crypto');
+  const orderId = 'order-refund-conflict';
+  const refundId = 'rfnd-refund-conflict';
+  const indexId = createHash('sha256').update(orderId).digest('hex');
+  const refundIndexId = createHash('sha256').update(refundId).digest('hex');
+  const calls = installMock({
+    [`razorpayOrderIndex/${indexId}`]: { providerOrderId: orderId, invoiceId: 'inv-refund-conflict' },
+    [`razorpayRefundIndex/${refundIndexId}`]: { refundId, orderId, paymentId: 'pay-refund-conflict', invoiceId: 'inv-refund-conflict', refundAmountMinor: 100000 },
+    'invoices/inv-refund-conflict': { id: 'inv-refund-conflict', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: orderId, amountMinor: 450000, currency: 'INR', status: 'partially_refunded', refundedAmountMinor: 100000 },
+  });
+  const result = await backend.recordRazorpayWebhook({ eventId: 'evt-refund-conflict', eventType: 'refund.processed', orderId, paymentId: 'pay-refund-conflict', refundId, refundAmountMinor: 200000, status: 'refunded', amountMinor: 450000, currency: 'INR' });
+  assert.deepEqual(result, { replayed: false, quarantined: true });
+  const commit = calls.find(call => call.url.includes(':commit')); assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].update.name.endsWith('/billingEvents/evt-refund-conflict'), true);
+  assert.equal(writes[0].update.fields.status.stringValue, 'quarantined_mismatch');
+});
+
+test('Razorpay webhook event ID reuse with a conflicting payload is rejected', async () => {
+  const { createHash } = await import('node:crypto');
+  const payload = { amountMinor: 450000, currency: 'INR', eventType: 'payment.captured', invoiceId: '', orderId: 'order-event-reuse', paymentId: 'pay-original', refundAmountMinor: null, refundId: '', status: 'captured' };
+  const fingerprint = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+  const calls = installMock({
+    'billingEvents/evt-reused': { id: 'evt-reused', status: 'paid', payloadFingerprint: fingerprint },
+  });
+  await assert.rejects(
+    () => backend.recordRazorpayWebhook({ eventId: 'evt-reused', eventType: 'payment.captured', orderId: 'order-event-reuse', paymentId: 'pay-changed', status: 'captured', amountMinor: 450000, currency: 'INR' }),
+    /Webhook event identifier was reused with a conflicting payload/
+  );
+  assert.equal(calls.filter(call => call.url.includes(':commit')).length, 0);
+});
+
 test('commercial reconciliation proposal is super-admin only and records evidence hash', async () => {
  const { createHash } = await import('node:crypto');
  const requestId='payment-reconcile-001',reservationActorUid='employer-pay',invoiceId='inv-reconcile-001';
