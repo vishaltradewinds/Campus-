@@ -549,6 +549,8 @@ export async function provisionCandidateProjection(input:CandidateProjectionRequ
   const existingAudit=await readTx(an,t);
   if(existingAudit){
    if(existingAudit.actorUid!==input.actorUid||existingAudit.action!=='CANDIDATE_PROJECTION_PROVISIONED'||existingAudit.requestFingerprint!==requestFingerprint){await rollback(t);throw new Error('requestId was already used for a different candidate projection or its original consent scope cannot be verified');}
+   const priorProjection=await readTx(pn,t);
+   if(!priorProjection||priorProjection.consentUpdatedAt!==consent.updatedAt){await rollback(t);throw new Error('Prior projection audit exists but its materialized projection is missing or stale; reconcile before replaying');}
    await rollback(t);return {projectionId:id,replayed:true};
   }
   const evidenceIds=Array.isArray(student.evidenceIds)?student.evidenceIds:[]; const evidenceRecords=(await Promise.all(evidenceIds.map((eid:string)=>readTx(nameOf('careerEvidence',eid),t)))).filter(Boolean) as any[];
