@@ -93,6 +93,8 @@ export const EmployerPortal: React.FC = () => {
   const [assessmentReviewDecision, setAssessmentReviewDecision] = useState<'' | 'pass' | 'fail'>('');
   const [assessmentReviewNotes, setAssessmentReviewNotes] = useState('');
   const [assessmentReviewError, setAssessmentReviewError] = useState<string | null>(null);
+  const [assessmentSubmission, setAssessmentSubmission] = useState<{ templateId: string; responseText: string; submittedAt: string; responseHash: string } | null>(null);
+  const [assessmentSubmissionLoading, setAssessmentSubmissionLoading] = useState(false);
 
   const activeRequirement =
     requirements.find((r) => r.id === selectedReqId) || requirements[0] || null;
@@ -214,12 +216,29 @@ export const EmployerPortal: React.FC = () => {
     setTimeout(() => setCallSuccessMessage(null), 5000);
   };
 
-  const handleOpenAssessmentReview = (candidate: { opportunity: any; studentName: string; institutionName: string; role: string }) => {
+  const handleOpenAssessmentReview = async (candidate: { opportunity: any; studentName: string; institutionName: string; role: string }) => {
     setAssessmentReviewCandidate(candidate);
     setAssessmentReviewScore(70);
     setAssessmentReviewDecision('');
     setAssessmentReviewNotes('');
     setAssessmentReviewError(null);
+    setAssessmentSubmission(null);
+    setAssessmentSubmissionLoading(true);
+    try {
+      if (!user) throw new Error('Authentication is required');
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/recruitment/assessment-submissions/${encodeURIComponent(candidate.opportunity.id)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error(`Assessment retrieval failed (${response.status})`);
+      const result = await response.json();
+      setAssessmentSubmission(result.submission);
+    } catch (error) {
+      console.error('Assessment submission retrieval failed', error);
+      setAssessmentReviewError('The assessment response could not be retrieved. Confirm current candidate consent and retry.');
+    } finally {
+      setAssessmentSubmissionLoading(false);
+    }
   };
 
   const handleSubmitAssessmentReview = async (event: React.FormEvent) => {
@@ -1399,7 +1418,17 @@ export const EmployerPortal: React.FC = () => {
               <button type="button" onClick={() => setAssessmentReviewCandidate(null)} className="text-slate-500 hover:text-slate-900">✕</button>
             </div>
             <form onSubmit={handleSubmitAssessmentReview} className="p-5 space-y-4">
-              <p className="text-xs text-slate-600">Review the submitted assessment response against the campaign's stated requirements. This is a human-entered evaluation; the platform does not infer a score from response length.</p>
+              <p className="text-xs text-slate-600">Review the candidate's submitted work against the campaign requirements. The score and decision below are entered by the employer reviewer; the platform does not infer a score from response length.</p>
+              {assessmentSubmissionLoading ? (
+                <div className="p-3 border border-slate-200 text-xs font-mono text-slate-500">Loading consent-authorized assessment response…</div>
+              ) : assessmentSubmission ? (
+                <div className="p-3 border border-slate-300 bg-slate-50 space-y-2">
+                  <div className="text-[10px] font-mono uppercase text-slate-500">Template: {assessmentSubmission.templateId} · Submitted {new Date(assessmentSubmission.submittedAt).toLocaleString()}</div>
+                  <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-xs font-sans text-slate-800">{assessmentSubmission.responseText}</pre>
+                </div>
+              ) : (
+                <div className="p-3 border border-amber-300 bg-amber-50 text-amber-800 text-xs">Assessment response is not available for review yet.</div>
+              )}
               <label className="block text-xs font-mono font-bold">Reviewer score: {assessmentReviewScore}/100
                 <input type="range" min="0" max="100" step="1" value={assessmentReviewScore} onChange={(e) => setAssessmentReviewScore(Number(e.target.value))} className="w-full mt-2" />
               </label>
