@@ -1265,3 +1265,14 @@ test('verified employer and empanelled institution remain eligible for their gua
   assert.equal(result.replayed, false);
   assert.equal(institutionCalls.some(call => call.url.includes(':commit')), true);
 });
+
+
+test('unverified employer cannot request candidate match insights', async () => {
+  installMock({
+    'users/employer-pending': { role: 'employer' },
+    'employers/employer-pending': { verificationStatus: 'pending' },
+    'campaigns/campaign-pending': { employerId: 'employer-pending', requirement: { role: 'Engineer' } },
+    'students/student-consented': { campaignConsents: { 'campaign-pending': { status: 'approved', employerId: 'employer-pending' } } },
+  });
+  await assert.rejects(() => backend.getAuthorizedMatchInsightContext({ actorUid: 'employer-pending', campaignId: 'campaign-pending', studentId: 'student-consented' }), /Verified employer authorization is required/);
+});
