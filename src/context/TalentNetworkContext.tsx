@@ -100,9 +100,15 @@ export const TalentNetworkProvider: React.FC<{ children: React.ReactNode }> = ({
   const defaultEmployer: Employer = { id: activeUid || 'emp-user', name: userData?.role === 'employer' ? userData.name : 'Employer Organization', logo: '🏢', industry: 'Technology & Corporate Solutions', headquarters: 'India', openRequirementsCount: requirements.filter(r => r.employerId === (activeUid || 'emp-user')).length, totalHiresCount: 0, reputationScore: 0, verified: false, verificationStatus: 'pending', verificationDate: '', businessRegNumber: '', contactEmail: userData?.email || '' };
   const defaultInstitution: Institution = { id: activeUid || 'inst-user', name: userData?.role === 'institution' ? userData.name : 'Academic Institution', code: 'INST', type: 'Autonomous College', state: 'National', city: 'Campus', empanelmentStatus: 'pending_empanelment', tier: undefined, accreditation: 'Pending Verification', placementOfficerName: userData?.role === 'institution' ? userData.name : 'Placement Officer', placementOfficerEmail: userData?.email || '', placementOfficerPhone: '', totalStudentSupply: 0, responseRatePercent: 0, historicalOfferRatePercent: 0, historicalJoiningRatePercent: 0, overallRating: 0, specializations: ['Engineering & Technology'], batches: [] };
   const defaultStudent: StudentCareerPassport = { id: activeUid || 'stu-user', name: userData?.role === 'student' ? userData.name : 'Student Candidate', email: userData?.email || '', avatar: `https://api.dicebear.com/7.x/notionists/svg?seed=${activeUid || 'student'}`, isEmpanelledCampus: false, candidateType: 'independent_direct', institutionId: '', institutionName: '', institutionCode: '', program: '', branch: '', graduationYear: new Date().getFullYear(), cgpa: 0, state: '', platformVerificationStatus: 'pending', institutionVerificationStatus: 'pending', skills: [], projects: [], internships: [], assessments: [], preferences: { targetRoles: [], preferredLocations: [], minSalaryLPA: 0, employmentTypes: ['Full-Time'] }, availability: 'actively_seeking', placementStatus: 'in_process' };
-  const currentEmployer = (activeUid ? employers.find(e => e.id === activeUid) : employers.find(e => e.id === selectedEmployerId)) || employers[0] || defaultEmployer;
-  const currentInstitution = (activeUid ? institutions.find(i => i.id === activeUid) : institutions.find(i => i.id === selectedInstitutionId)) || institutions[0] || defaultInstitution;
-  const currentStudent = (activeUid ? students.find(s => s.id === activeUid) : students.find(s => s.id === selectedStudentId)) || students[0] || defaultStudent;
+  const currentEmployer = isSuperAdmin
+    ? employers.find(e => e.id === selectedEmployerId) || employers[0] || defaultEmployer
+    : (activeUid ? employers.find(e => e.id === activeUid) || defaultEmployer : employers.find(e => e.id === selectedEmployerId) || employers[0] || defaultEmployer);
+  const currentInstitution = isSuperAdmin
+    ? institutions.find(i => i.id === selectedInstitutionId) || institutions[0] || defaultInstitution
+    : (activeUid ? institutions.find(i => i.id === activeUid) || defaultInstitution : institutions.find(i => i.id === selectedInstitutionId) || institutions[0] || defaultInstitution);
+  const currentStudent = isSuperAdmin
+    ? students.find(s => s.id === selectedStudentId) || students[0] || defaultStudent
+    : (activeUid ? students.find(s => s.id === activeUid) || defaultStudent : students.find(s => s.id === selectedStudentId) || students[0] || defaultStudent);
   const getInstitutionMatchesForRequirement = (req: HiringRequirement) => getInstitutionMatches(req, institutions, reputationMatrix);
   const getStudentMatchesForRequirement = (req: HiringRequirement) => getStudentMatches(req, students, campaigns);
 
