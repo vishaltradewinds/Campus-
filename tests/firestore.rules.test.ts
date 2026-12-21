@@ -340,20 +340,29 @@ test('employer opportunity reads are blocked until the student explicitly consen
   await seed({
     [`employers/${uid}`]: { id: uid, verificationStatus: 'verified' },
     'students/student-opportunity-boundary': { id: 'student-opportunity-boundary', institutionId: 'institution-opp' },
+    'campaigns/campaign-with-legacy-candidate-data': {
+      id: 'campaign-with-legacy-candidate-data', employerId: uid,
+      candidateOpportunities: [{ studentId: 'student-opportunity-boundary', studentName: 'Private Candidate' }],
+    },
     'opportunities/opportunity-pre-consent': {
       id: 'opportunity-pre-consent', employerId: uid, studentId: 'student-opportunity-boundary',
       institutionId: 'institution-opp', campaignId: 'campaign-opp', stage: 'invited',
     },
   });
   const employerDb = roleContext(uid, 'employer').firestore();
+  await assertFails(getDoc(doc(employerDb, 'campaigns', 'campaign-with-legacy-candidate-data')));
   await assertFails(getDoc(doc(employerDb, 'opportunities', 'opportunity-pre-consent')));
   await assertFails(getDocs(query(collection(employerDb, 'opportunities'), where('employerId', '==', uid))));
 
   await testEnv.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), 'campaigns', 'campaign-with-legacy-candidate-data'), {
+      id: 'campaign-with-legacy-candidate-data', employerId: uid, title: 'Safe campaign after legacy PII scrub',
+    });
     await updateDoc(doc(context.firestore(), 'opportunities', 'opportunity-pre-consent'), {
       stage: 'assessment_pending', consentedAt: '2026-12-21T12:00:00.000Z',
     });
   });
+  await assertSucceeds(getDoc(doc(employerDb, 'campaigns', 'campaign-with-legacy-candidate-data')));
   await assertSucceeds(getDoc(doc(employerDb, 'opportunities', 'opportunity-pre-consent')));
   const visible = await assertSucceeds(getDocs(query(collection(employerDb, 'opportunities'), where('employerId', '==', uid))));
   assert.equal(visible.size, 1);
