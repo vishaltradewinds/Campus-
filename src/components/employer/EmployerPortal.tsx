@@ -252,20 +252,26 @@ export const EmployerPortal: React.FC = () => {
     setTimeout(() => setScorecardSuccessToast(null), 5000);
   };
 
-  // Funnel calculations for active campaign
-  const funnel = activeCampaign?.funnel || {
-    requiredVacancies: 300,
-    institutionsInvited: 25,
-    institutionsAccepted: 22,
-    studentsInvited: 14800,
-    applicationsConsented: 9200,
-    assessmentsCompleted: 7100,
-    shortlisted: 2100,
-    interviewed: 1400,
-    offersMade: 620,
-    offersAccepted: 560,
-    joined: 510,
+  // Display only persisted campaign activity; never substitute illustrative figures for live metrics.
+  const funnel = {
+    requiredVacancies: Number(activeCampaign?.funnel?.requiredVacancies ?? activeCampaign?.requirement?.vacancies ?? 0),
+    institutionsInvited: Number(activeCampaign?.funnel?.institutionsInvited ?? 0),
+    institutionsAccepted: Number(activeCampaign?.funnel?.institutionsAccepted ?? 0),
+    studentsInvited: Number(activeCampaign?.funnel?.studentsInvited ?? 0),
+    applicationsConsented: Number(activeCampaign?.funnel?.applicationsConsented ?? 0),
+    assessmentsCompleted: Number(activeCampaign?.funnel?.assessmentsCompleted ?? 0),
+    shortlisted: Number(activeCampaign?.funnel?.shortlisted ?? 0),
+    interviewed: Number(activeCampaign?.funnel?.interviewed ?? 0),
+    offersMade: Number(activeCampaign?.funnel?.offersMade ?? 0),
+    offersAccepted: Number(activeCampaign?.funnel?.offersAccepted ?? 0),
+    joined: Number(activeCampaign?.funnel?.joined ?? 0),
   };
+  const hireCompletionPct = funnel.requiredVacancies > 0
+    ? Math.min(100, Math.round((funnel.joined / funnel.requiredVacancies) * 100))
+    : 0;
+  const optedInPct = funnel.studentsInvited > 0
+    ? Math.min(100, Math.round((funnel.applicationsConsented / funnel.studentsInvited) * 100))
+    : 0;
 
   return (
     <div className="space-y-6 pb-12 font-sans text-slate-900">
@@ -488,7 +494,7 @@ export const EmployerPortal: React.FC = () => {
                 </h3>
               </div>
               <span className="text-xs font-mono font-bold px-3 py-1 bg-white text-indigo-600 border border-slate-300">
-                TARGET: {funnel.requiredVacancies} HIRES ({Math.round((funnel.joined / funnel.requiredVacancies) * 100)}% COMPLETED)
+                TARGET: {funnel.requiredVacancies} HIRES ({hireCompletionPct}% COMPLETED)
               </span>
             </div>
 
@@ -512,7 +518,7 @@ export const EmployerPortal: React.FC = () => {
                 <span className="text-[9px] font-mono uppercase text-slate-500 block">Applied</span>
                 <span className="text-lg font-mono font-black text-slate-900">{funnel.applicationsConsented.toLocaleString()}</span>
                 <span className="text-[9px] font-mono text-indigo-600 block mt-0.5">
-                  {Math.round((funnel.applicationsConsented / funnel.studentsInvited) * 100)}% Opted In
+                  {optedInPct}% Opted In
                 </span>
               </div>
 
@@ -553,12 +559,8 @@ export const EmployerPortal: React.FC = () => {
                 <span>RECRUITMENT CONVERSION FLOW</span>
                 <span className="text-indigo-600">{funnel.joined} / {funnel.requiredVacancies} POSITIONS FILLED</span>
               </div>
-              <div className="w-full h-3 bg-white border border-slate-300 flex overflow-hidden">
-                <div className="bg-white/30 h-full" style={{ width: '30%' }} title="Invited pool" />
-                <div className="bg-white/50 h-full" style={{ width: '25%' }} title="Applied & Consented" />
-                <div className="bg-white/70 h-full" style={{ width: '20%' }} title="Assessed" />
-                <div className="bg-white h-full" style={{ width: '15%' }} title="Interviewed" />
-                <div className="bg-indigo-600 h-full" style={{ width: '10%' }} title="Joined" />
+              <div className="w-full h-3 bg-white border border-slate-300 overflow-hidden" aria-label={`${hireCompletionPct}% of hiring target completed`}>
+                <div className="bg-indigo-600 h-full transition-all" style={{ width: `${hireCompletionPct}%` }} title={`${funnel.joined} of ${funnel.requiredVacancies} positions filled`} />
               </div>
             </div>
           </div>
