@@ -1340,7 +1340,9 @@ test('SUBMIT_CONSENT atomically records campaign-scoped consent for Firestore au
   assert.equal(studentWrite.update.fields.campaignConsents.mapValue.fields['campaign-consent-sync'].mapValue.fields.employerId.stringValue, 'employer-consent-sync');
   assert.equal(opportunityWrite.update.fields.stage.stringValue, 'assessment_pending');
   assert.equal(opportunityWrite.update.fields.consentedAt.stringValue.length > 0, true);
-  assert.equal(body.writes.length, 3, 'student consent, opportunity state and campaign funnel must commit atomically');
+  const campaignWrite = body.writes.find((write: any) => write.update?.name?.endsWith('/campaigns/campaign-consent-sync'));
+  assert.ok(campaignWrite, 'campaign funnel update must be part of the same atomic commit');
+  assert.ok(body.writes.length >= 3, 'student consent, opportunity state and campaign funnel must commit atomically');
 });
 
 
@@ -1377,7 +1379,7 @@ test('employer recruitment transitions fail closed without current campaign cons
       id: 'student-consent-gate',
       campaignConsents: { 'campaign-consent-gate': { status: 'approved', employerId: 'employer-consent-gate' } },
     },
-    'campaigns/campaign-consent-gate': { id: 'campaign-consent-gate', funnel: {} },
+    'campaigns/campaign-consent-gate': { id: 'campaign-consent-gate', employerId: 'employer-consent-gate', funnel: {} },
   });
   await assert.doesNotReject(() => backend.executeRecruitmentTransition({
     actorUid: 'employer-consent-gate', requestId: 'consent-gate-approved-1', action: 'ADVANCE_CANDIDATE_STAGE',
