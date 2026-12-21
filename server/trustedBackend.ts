@@ -632,7 +632,7 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
  if(next==='assessment_completed'&&actor.role!=='student')throw new Error('Only the student may submit assessment evidence');
  const assessmentScore=next==='assessment_completed'?scoreAssessmentResponse(String(p.meta?.assessmentResponse||'')):undefined;
  if(next==='offered'&&actor.role!=='employer')throw new Error('Only the employer may issue an offer');
- if(next==='offered'&&(!p.meta?.offer || typeof p.meta.offer.salaryLPA!=='number' || p.meta.offer.salaryLPA<0))throw new Error('Offer terms are required before offered stage');
+ if(next==='offered'&&(!p.meta?.offer || typeof p.meta.offer.salaryLPA!=='number' || !Number.isFinite(p.meta.offer.salaryLPA) || p.meta.offer.salaryLPA<0 || !Number.isSafeInteger(Math.round(p.meta.offer.salaryLPA*10_000_000))))throw new Error('Offer terms must include a valid INR LPA amount within safe integer minor-unit precision');
  const c=await must('campaigns',o.campaignId);if(c.employerId!==o.employerId)throw new Error('Opportunity employer does not match its campaign');const f={...c.funnel},old=o.stage;
  if(counted[next]&&old!==next){
    const markers={...(o.funnelCountedStages||{})};
@@ -661,8 +661,10 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
    const s=await must('students',o.studentId);
    const compensationLpa=Number(joinedOffer.salaryLPA);
    const firstYearCompensationMinor=Math.round(compensationLpa*10_000_000);
+   if(!Number.isSafeInteger(firstYearCompensationMinor)||firstYearCompensationMinor<0)throw new Error('Accepted offer compensation exceeds safe INR minor-unit precision');
    const feeRateBps=500;
    const feeAmountMinor=Math.floor(firstYearCompensationMinor*feeRateBps/10_000);
+   if(!Number.isSafeInteger(feeAmountMinor))throw new Error('Calculated success fee exceeds safe INR minor-unit precision');
    writes.push({name:nameOf('offers',joinedOffer.id),data:{...joinedOffer,status:'joined',joinedAt:now,joinedConfirmedBy:input.actorUid}});
    writes.push({name:nameOf('students',o.studentId),data:{...s,placementStatus:'placed',placedCompany:o.employerName,placedSalaryLPA:compensationLpa,availability:'not_currently_available'}});
    const successFeeId=hash(`success-fee:${o.id}`); const existingFee=await read('successFees',successFeeId);
