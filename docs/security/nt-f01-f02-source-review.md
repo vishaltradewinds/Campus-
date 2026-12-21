@@ -145,5 +145,12 @@ PR remains draft/open/unmerged. Production remains HOLD. No production data, IAM
 - The authenticated assessment retrieval endpoint re-checks employer verification, opportunity/campaign ownership, student consent, and response hash before returning the submission. Firestore Rules explicitly deny direct client access to assessment submissions.
 - Employer review records a human-entered integer score, pass/fail decision, review notes, reviewer UID, and timestamp in the same transaction as the submission status. A passing review is required before shortlisting.
 - The student assessment UI no longer pre-fills a sample answer, claims proctoring, claims automatic accuracy verification, or reports success before the backend accepts the submission. The displayed duration is advisory, not an enforced timer.
+- Interview scorecards no longer start with fabricated ratings/recommendations or default positive notes; the reviewer must enter all four ratings, choose a recommendation, and provide evidence-based notes before saving.
+- Verified-skill records no longer derive a synthetic percentile from the submitted score; percentile is omitted unless backed by a real comparison dataset.
 
-Current PR source head: `6b24cd17fcde9becc4061cd98d79b1858ba30314`. Validation remains deferred until platform engineering is complete, per Founder direction. Prior CI and Production Gate results remain historical only. PR remains draft/open/unmerged; Production HOLD.
+Current PR source head: `cd69ceb21329559ffd1dba8594d57e726a09c732`. Validation remains deferred until platform engineering is complete, per Founder direction. Prior CI and Production Gate results remain historical only. PR remains draft/open/unmerged; Production HOLD.
+
+
+## Latest source checkpoint — `cd69ceb21329559ffd1dba8594d57e726a09c732`
+
+Assessment workflow now includes a dedicated server-owned response record, authenticated consent-gated retrieval, explicit employer human review, and a passing-review gate before shortlisting. Candidate response content is not exposed through direct Firestore client access. Current engineering phase continues; validation is intentionally deferred until source work is complete. PR remains draft/open/unmerged; Production HOLD.
