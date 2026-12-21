@@ -802,6 +802,51 @@ test('Razorpay refund ID reused with conflicting amount is quarantined without c
   assert.equal(writes[0].update.fields.status.stringValue, 'quarantined_mismatch');
 });
 
+test('concurrent duplicate Razorpay refund deliveries allow one commit and surface transaction abort for retry', async () => {
+  const { createHash } = await import('node:crypto');
+  const orderId = 'order-refund-concurrent';
+  const refundId = 'rfnd-refund-concurrent';
+  const indexId = createHash('sha256').update(orderId).digest('hex');
+  const docs: Record<string, Doc> = {
+    [`razorpayOrderIndex/${indexId}`]: { providerOrderId: orderId, invoiceId: 'inv-refund-concurrent' },
+    'invoices/inv-refund-concurrent': { id: 'inv-refund-concurrent', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: orderId, amountMinor: 450000, currency: 'INR', status: 'paid', refundedAmountMinor: 0 },
+  };
+  let commitCount = 0;
+  let releaseFirstCommit!: () => void;
+  const secondCommitReached = new Promise<void>(resolve => { releaseFirstCommit = resolve; });
+  (globalThis as any).fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith(':beginTransaction')) return new Response(JSON.stringify({ transaction: `concurrent-tx-${Math.random()}` }), { status: 200 });
+    if (url.includes(':commit')) {
+      commitCount += 1;
+      if (commitCount === 1) {
+        await secondCommitReached;
+        return new Response(JSON.stringify({ commitTime: new Date().toISOString(), writeResults: [] }), { status: 200 });
+      }
+      releaseFirstCommit();
+      return new Response(JSON.stringify({ error: { status: 'ABORTED', message: 'Concurrent transaction changed a document read by this transaction' } }), { status: 409 });
+    }
+    if (url.includes(':rollback')) return new Response('{}', { status: 200 });
+    const match = url.match(/documents\\/(.+?)\\?transaction=/);
+    if (!match) return new Response('{}', { status: 404 });
+    const key = decodeURIComponent(match[1]);
+    const data = docs[key];
+    if (!data) return new Response(JSON.stringify({ error: { message: 'not found' } }), { status: 404 });
+    return new Response(JSON.stringify(firestoreDoc(key, data)), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+
+  const base = { eventType: 'refund.processed', orderId, paymentId: 'pay-refund-concurrent', refundId, refundAmountMinor: 100000, status: 'refunded', amountMinor: 450000, currency: 'INR' };
+  const results = await Promise.allSettled([
+    backend.recordRazorpayWebhook({ ...base, eventId: 'evt-refund-concurrent-a' }),
+    backend.recordRazorpayWebhook({ ...base, eventId: 'evt-refund-concurrent-b' }),
+  ]);
+  assert.equal(commitCount, 2);
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(results.filter(result => result.status === 'rejected').length, 1);
+  const rejected = results.find(result => result.status === 'rejected') as PromiseRejectedResult;
+  assert.match(String(rejected.reason), /Firestore trusted request failed \\(409\\)/);
+});
+
 test('Razorpay webhook event ID reuse with a conflicting payload is rejected', async () => {
   const { createHash } = await import('node:crypto');
   const payload = { amountMinor: 450000, currency: 'INR', eventType: 'payment.captured', invoiceId: '', orderId: 'order-event-reuse', paymentId: 'pay-original', refundAmountMinor: null, refundId: '', status: 'captured' };
