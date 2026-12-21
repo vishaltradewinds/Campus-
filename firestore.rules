@@ -18,7 +18,11 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/institutions/$(request.auth.uid)).data.get('empanelmentStatus', null) == 'empanelled';
     }
     function hasEmployerVisibleOpportunityConsent() {
-      return resource.data.get('consentedAt', null) != null
+      let student = get(/databases/$(database)/documents/students/$(resource.data.studentId)).data;
+      let consent = student.get('campaignConsents', {}).get(resource.data.campaignId, {});
+      return consent.get('status', null) == 'approved'
+        && consent.get('employerId', null) == resource.data.employerId
+        && resource.data.get('consentedAt', null) != null
         && resource.data.get('stage', 'invited') in ['assessment_pending', 'assessment_completed', 'shortlisted', 'interviewing', 'offered', 'accepted', 'joined'];
     }
     match /users/{userId} {
