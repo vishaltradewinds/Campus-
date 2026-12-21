@@ -311,14 +311,6 @@ export async function reserveCommercialOrder(input:CommercialOrderReservationInp
     const campaign=await readTx(nameOf('campaigns',input.campaignId),t);
     if(!campaign)throw new Error('Campaign was not found');
     if(actor.role==='employer'&&campaign.employerId!==input.actorUid)throw new Error('Employer is not authorized for this campaign');
-    if(actor.role==='employer'){
-     const institutionIds=Array.isArray(campaign.targetedInstitutionIds)?[...new Set(campaign.targetedInstitutionIds.filter((id:any)=>typeof id==='string'&&id.trim()))]:[];
-     const vacancies=campaign.requirement?.vacancies;
-     if(institutionIds.length<1||!Number.isSafeInteger(vacancies)||vacancies<1||vacancies>100000)throw new Error('Campaign has no valid authoritative institution or vacancy quantities');
-     const description=String(campaign.requirement?.role||campaign.title||'Hiring campaign').trim().slice(0,500);
-     const quote=quoteHiringCampaign({institutions:institutionIds.length,vacancies,currency:'INR'});
-     if(input.amountMinor!==quote.totalMinor||input.currency.toUpperCase()!=='INR'||input.description!==description)throw new Error('Commercial order amount or description does not match the authoritative campaign quote');
-    }
    }
    const id=commercialRequestId(input.actorUid,input.requestId),path=nameOf('commercialOrderRequests',id),existing=await readTx(path,t),requestHash=commercialRequestHash(input);
    if(existing){
@@ -326,6 +318,15 @@ export async function reserveCommercialOrder(input:CommercialOrderReservationInp
     await rollback(t);
     if(existing.status==='created')return {status:'created' as const,invoiceId:existing.invoiceId,providerOrderId:existing.providerOrderId};
     return {status:'in_progress' as const,invoiceId:existing.invoiceId};
+   }
+   if(input.campaignId&&actor.role==='employer'){
+    const campaign=await readTx(nameOf('campaigns',input.campaignId),t);
+    const institutionIds=Array.isArray(campaign?.targetedInstitutionIds)?[...new Set(campaign.targetedInstitutionIds.filter((id:any)=>typeof id==='string'&&id.trim()))]:[];
+    const vacancies=campaign?.requirement?.vacancies;
+    if(institutionIds.length<1||!Number.isSafeInteger(vacancies)||vacancies<1||vacancies>100000)throw new Error('Campaign has no valid authoritative institution or vacancy quantities');
+    const description=String(campaign.requirement?.role||campaign.title||'Hiring campaign').trim().slice(0,500);
+    const quote=quoteHiringCampaign({institutions:institutionIds.length,vacancies,currency:'INR'});
+    if(input.amountMinor!==quote.totalMinor||input.currency.toUpperCase()!=='INR'||input.description!==description)throw new Error('Commercial order amount or description does not match the authoritative campaign quote');
    }
    const now=new Date().toISOString();
    await commit(t,[{name:path,data:{id,actorUid:input.actorUid,requestId:input.requestId,requestHash,invoiceId:input.invoiceId,amountMinor:input.amountMinor,currency:input.currency.toUpperCase(),description:input.description,campaignId:input.campaignId||'',status:'creating',createdAt:now}}]);
