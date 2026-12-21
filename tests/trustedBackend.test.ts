@@ -158,7 +158,7 @@ test('ADVANCE_CANDIDATE_STAGE counts a stage only once per opportunity', async (
     'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'offered', offerRecordId: 'offer-count-1', funnelCountedStages: {} },
     'offers/offer-count-1': { id: 'offer-count-1', opportunityId: 'opp-1', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 9, status: 'issued' },
     'campaigns/camp-1': { id: 'camp-1', funnel: { offersMade: 1, offersAccepted: 0 }, requirement: {} },
-    'students/stu-1': { placementStatus: 'in_process' },
+    'students/stu-1': { placementStatus: 'in_process', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
   });
   const first = await backend.executeRecruitmentTransition({ actorUid: 'stu-1', requestId: 'stage-001', action: 'ADVANCE_CANDIDATE_STAGE', payload: { opportunityId: 'opp-1', nextStage: 'accepted' } });
   assert.equal(first.replayed, false);
@@ -195,7 +195,7 @@ test('joining is the placement outcome; accepting an offer does not mark the stu
     'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'offered', offerRecordId: 'offer-accept-1' },
     'offers/offer-accept-1': { id: 'offer-accept-1', opportunityId: 'opp-1', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 8, status: 'issued' },
     'campaigns/camp-1': { id: 'camp-1', funnel: {} },
-    'students/stu-1': { placementStatus: 'in_process' },
+    'students/stu-1': { placementStatus: 'in_process', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
   });
   const result = await backend.executeRecruitmentTransition({
     actorUid: 'stu-1', requestId: 'stage-accepted-1', action: 'ADVANCE_CANDIDATE_STAGE',
@@ -229,13 +229,17 @@ test('canonical recruitment transition matrix accepts every permitted edge', asy
     const [from, , actorUid, payload] = cases[i];
     installMock({
       [`users/${actorUid}`]: { role: actorUid.startsWith('stu-') ? 'student' : 'employer' },
+      ...(actorUid.startsWith('stu-') ? {} : { 'employers/emp-1': { verificationStatus: 'verified' } }),
       'opportunities/opp-matrix': {
         id: 'opp-matrix', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1',
-        campaignId: 'camp-1', stage: from, ...(['accepted','joined'].includes(payload.nextStage) ? { offerRecordId: 'offer-matrix' } : {}),
+        campaignId: 'camp-1', stage: from,
+        ...(actorUid.startsWith('stu-') ? {} : { consentedAt: '2026-12-21T12:00:00.000Z' }),
+        ...(['accepted','joined'].includes(payload.nextStage) ? { offerRecordId: 'offer-matrix' } : {}),
       },
       'campaigns/camp-1': { id: 'camp-1', funnel: {} },
+      ...(actorUid.startsWith('stu-') ? {} : { 'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } } }),
       ...(['accepted','joined'].includes(payload.nextStage) ? {
-        ...(payload.nextStage === 'joined' ? { 'students/stu-1': { placementStatus: 'in_process' } } : {}),
+        ...(payload.nextStage === 'joined' ? { 'students/stu-1': { placementStatus: 'in_process', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } } } : {}),
         'offers/offer-matrix': { id: 'offer-matrix', opportunityId: 'opp-matrix', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 8, status: payload.nextStage === 'joined' ? 'accepted' : 'issued' },
       } : {}),
     });
@@ -428,10 +432,10 @@ test('Career Passport expiry cannot be forced before expiry time', async () => {
 test('joined outcome creates an idempotent five-percent success fee', async () => {
   const calls = installMock({
     'users/emp-1': { role: 'employer' },
-    'opportunities/opp-fee': { id: 'opp-fee', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'accepted', employerName: 'Employer', salaryLPA: 7, offerRecordId: 'offer-fee' },
+    'opportunities/opp-fee': { id: 'opp-fee', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', consentedAt: '2026-12-21T12:00:00.000Z', stage: 'accepted', employerName: 'Employer', salaryLPA: 7, offerRecordId: 'offer-fee' },
     'offers/offer-fee': { id: 'offer-fee', opportunityId: 'opp-fee', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 10, status: 'accepted' },
     'campaigns/camp-1': { id: 'camp-1', funnel: {} },
-    'students/stu-1': { placementStatus: 'in_process' },
+    'students/stu-1': { placementStatus: 'in_process', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
   });
   await backend.executeRecruitmentTransition({
     actorUid: 'emp-1', requestId: 'joined-fee-1', action: 'ADVANCE_CANDIDATE_STAGE',
@@ -453,10 +457,10 @@ test('joined outcome creates an idempotent five-percent success fee', async () =
 test('joining fails closed without a matching accepted offer and does not create a success fee', async () => {
   installMock({
     'users/emp-1': { role: 'employer' },
-    'opportunities/opp-no-offer': { id: 'opp-no-offer', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'accepted', offerRecordId: 'offer-not-accepted' },
+    'opportunities/opp-no-offer': { id: 'opp-no-offer', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', consentedAt: '2026-12-21T12:00:00.000Z', stage: 'accepted', offerRecordId: 'offer-not-accepted' },
     'offers/offer-not-accepted': { id: 'offer-not-accepted', opportunityId: 'opp-no-offer', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 10, status: 'issued' },
     'campaigns/camp-1': { id: 'camp-1', funnel: {} },
-    'students/stu-1': { placementStatus: 'in_process' },
+    'students/stu-1': { placementStatus: 'in_process', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
   });
   await assert.rejects(() => backend.executeRecruitmentTransition({
     actorUid: 'emp-1', requestId: 'joined-no-acceptance', action: 'ADVANCE_CANDIDATE_STAGE',
@@ -468,11 +472,11 @@ test('joining fails closed without a matching accepted offer and does not create
 test('joining fails closed when a legacy success fee does not match the accepted offer', async () => {
   installMock({
     'users/emp-1': { role: 'employer' },
-    'opportunities/opp-legacy-fee': { id: 'opp-legacy-fee', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'accepted', offerRecordId: 'offer-legacy-fee' },
+    'opportunities/opp-legacy-fee': { id: 'opp-legacy-fee', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', consentedAt: '2026-12-21T12:00:00.000Z', stage: 'accepted', offerRecordId: 'offer-legacy-fee' },
     'offers/offer-legacy-fee': { id: 'offer-legacy-fee', opportunityId: 'opp-legacy-fee', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 10, status: 'accepted' },
     'successFees/be13b4a9d27f720422d0731831e078cf0b10c5d70e1f35519fcc963c8d827fa8': { id: 'legacy-fee-id', compensationMinor: 1000000, feeRateBps: 500, feeAmountMinor: 50000, currency: 'INR' },
     'campaigns/camp-1': { id: 'camp-1', funnel: {} },
-    'students/stu-1': { placementStatus: 'in_process' },
+    'students/stu-1': { placementStatus: 'in_process', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
   });
   await assert.rejects(() => backend.executeRecruitmentTransition({
     actorUid: 'emp-1', requestId: 'joined-legacy-fee', action: 'ADVANCE_CANDIDATE_STAGE',
@@ -1337,4 +1341,46 @@ test('SUBMIT_CONSENT atomically records campaign-scoped consent for Firestore au
   assert.equal(opportunityWrite.update.fields.stage.stringValue, 'assessment_pending');
   assert.equal(opportunityWrite.update.fields.consentedAt.stringValue.length > 0, true);
   assert.equal(body.writes.length, 3, 'student consent, opportunity state and campaign funnel must commit atomically');
+});
+
+
+test('employer recruitment transitions fail closed without current campaign consent', async () => {
+  const calls = installMock({
+    'users/employer-consent-gate': { role: 'employer' },
+    'employers/employer-consent-gate': { verificationStatus: 'verified' },
+    'opportunities/opportunity-consent-gate': {
+      id: 'opportunity-consent-gate', employerId: 'employer-consent-gate', studentId: 'student-consent-gate',
+      institutionId: 'institution-consent-gate', campaignId: 'campaign-consent-gate', stage: 'assessment_completed',
+      consentedAt: '2026-12-21T12:00:00.000Z',
+    },
+    'students/student-consent-gate': {
+      id: 'student-consent-gate',
+      campaignConsents: { 'campaign-consent-gate': { status: 'denied', employerId: 'employer-consent-gate' } },
+    },
+    'campaigns/campaign-consent-gate': { id: 'campaign-consent-gate', funnel: {} },
+  });
+  await assert.rejects(() => backend.executeRecruitmentTransition({
+    actorUid: 'employer-consent-gate', requestId: 'consent-gate-denied-1', action: 'ADVANCE_CANDIDATE_STAGE',
+    payload: { opportunityId: 'opportunity-consent-gate', nextStage: 'shortlisted' },
+  }), /Current explicit candidate consent is required/);
+  assert.equal(calls.some(call => call.url.includes(':commit')), false);
+
+  installMock({
+    'users/employer-consent-gate': { role: 'employer' },
+    'employers/employer-consent-gate': { verificationStatus: 'verified' },
+    'opportunities/opportunity-consent-gate': {
+      id: 'opportunity-consent-gate', employerId: 'employer-consent-gate', studentId: 'student-consent-gate',
+      institutionId: 'institution-consent-gate', campaignId: 'campaign-consent-gate', stage: 'assessment_completed',
+      consentedAt: '2026-12-21T12:00:00.000Z',
+    },
+    'students/student-consent-gate': {
+      id: 'student-consent-gate',
+      campaignConsents: { 'campaign-consent-gate': { status: 'approved', employerId: 'employer-consent-gate' } },
+    },
+    'campaigns/campaign-consent-gate': { id: 'campaign-consent-gate', funnel: {} },
+  });
+  await assert.doesNotReject(() => backend.executeRecruitmentTransition({
+    actorUid: 'employer-consent-gate', requestId: 'consent-gate-approved-1', action: 'ADVANCE_CANDIDATE_STAGE',
+    payload: { opportunityId: 'opportunity-consent-gate', nextStage: 'shortlisted' },
+  }));
 });
