@@ -1,8 +1,8 @@
 # Firebase administrator identity lifecycle — implementation and assurance status
 
-**Status:** source implementation present; exact-head CI and Production Gate passed; production assurance remains open  
+**Status:** source implementation present; historical exact-head gates passed at `6b53a938e61b6ac15826a836671749809585e1e1`; current-head validation pending
 **Reviewed branch:** `security/payment-integrity`  
-**Verified head:** `6b53a938e61b6ac15826a836671749809585e1e1`  
+**Historical verified head:** `6b53a938e61b6ac15826a836671749809585e1e1`
 **Production posture:** HOLD — no live Firebase Auth, Firestore, IAM, or deployment operation is authorized by this change
 
 ## 1. Implemented in source
@@ -58,3 +58,12 @@ Do not request or commit credentials. Do not test against production identities.
 The payment-integrity PR now adds Firestore Rules checks for current institution empanelment and employer verification, campaign-scoped candidate consent for candidate profile, offer, and opportunity reads, and consent-gated employer recruitment transitions. The `SUBMIT_CONSENT` backend operation writes the student consent record and opportunity state atomically. Candidate-identifying opportunity data is no longer copied into campaign documents; legacy campaign documents containing the prior `candidateOpportunities` field are denied to employer/institution readers until approved cleanup removes that field.
 
 New emulator and trusted-backend regression tests were added but have **not yet been run**; previous green workflow results predate these changes. No live Firebase data migration, production IAM change, or deployment was performed. See `nt-f01-f02-source-review.md` for the source remediation record and remaining assurance gates.
+
+
+## Current checkpoint — 21 Dec 2026
+
+- Current PR source head: `241b1746ed6bfe944322a002b15d94e9cfeedd50`.
+- The earlier successful gate statement above is historical and must not be read as validation of the current head.
+- At predecessor head `0c341b3d53d5580055d4fe3c9e98af1a67c05a9b`, CI #959 passed, while Production Gate #1006 failed in two Firestore emulator list-query tests (22/24 passed). The failures arose because employer list queries constrained only by employerId did not also constrain studentId, which the consent rule needs to evaluate. The source rules were not relaxed.
+- Test-only correction at current head `241b1746ed6bfe944322a002b15d94e9cfeedd50` adds the studentId equality constraint to the affected candidate-profile and opportunity list queries. Exact-head CI and Production Gate #1007 are queued/running; no result is claimed here.
+- PR remains draft/open/unmerged; production remains HOLD. Independent human review and production assurance remain outstanding.
