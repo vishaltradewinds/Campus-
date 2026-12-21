@@ -305,6 +305,12 @@ test('only empanelled institutions can read associated student and recruitment r
       await assertSucceeds(getDoc(doc(empanelledDb, collectionName, documentId)));
     }
   }
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), 'campaigns', 'campaign-with-candidate-privacy-leak'), {
+      id: 'campaign-with-candidate-privacy-leak', targetedInstitutionIds: [uid], title: 'Scrubbed campaign',
+    });
+  });
+  await assertSucceeds(getDoc(doc(empanelledDb, 'campaigns', 'campaign-with-candidate-privacy-leak')));
   await assertSucceeds(getDocs(query(collection(empanelledDb, 'students'), where('institutionId', '==', uid))));
   await assertSucceeds(getDocs(query(collection(empanelledDb, 'campaigns'), where('targetedInstitutionIds', 'array-contains', uid))));
 });
@@ -414,4 +420,5 @@ test('employer opportunity reads are blocked until the student explicitly consen
     });
   });
   await assertFails(getDoc(doc(employerDb, 'opportunities', 'opportunity-pre-consent')));
+  await assertFails(getDocs(query(collection(employerDb, 'opportunities'), where('employerId', '==', uid))));
 });
