@@ -28,6 +28,16 @@ service cloud.firestore {
         && resource.data.get('consentedAt', null) != null
         && resource.data.get('stage', 'invited') in ['assessment_pending', 'assessment_completed', 'shortlisted', 'interviewing', 'offered', 'accepted', 'joined'];
     }
+    // A projection is readable only for the exact consent version used to build it.
+    // Revocation, scope edits, or a later re-consent invalidate stale materialized fields.
+    function hasCurrentCandidateProjectionConsent() {
+      let student = get(/databases/$(database)/documents/students/$(resource.data.studentId)).data;
+      let consent = student.get('campaignConsents', {}).get(resource.data.campaignId, {});
+      return consent.get('status', null) == 'approved'
+        && consent.get('employerId', null) == resource.data.employerId
+        && resource.data.get('consentUpdatedAt', null) != null
+        && resource.data.get('consentUpdatedAt', null) == consent.get('updatedAt', null);
+    }
     match /users/{userId} {
       allow read: if isOwner(userId) || isSuperAdmin();
       allow create: if isOwner(userId) && request.resource.data.role in ['student', 'institution', 'employer'];
@@ -61,7 +71,7 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /candidateProfiles/{profileId} {
-      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid && hasCurrentCampaignConsent()) || (hasRole('student') && resource.data.studentId == request.auth.uid);
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid && hasCurrentCandidateProjectionConsent()) || (hasRole('student') && resource.data.studentId == request.auth.uid);
       allow create, update, delete: if isSuperAdmin();
     }
     match /auditEvents/{eventId} {
