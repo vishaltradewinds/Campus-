@@ -352,7 +352,7 @@ test('candidate profile reads require a verified employer and current campaign c
     await seed({ [`employers/${uid}`]: { id: uid, verificationStatus: status } });
     const db = roleContext(uid, 'employer').firestore();
     await assertFails(getDoc(doc(db, 'candidateProfiles', 'profile-boundary')));
-    await assertFails(getDocs(query(collection(db, 'candidateProfiles'), where('employerId', '==', uid))));
+    await assertFails(getDocs(query(collection(db, 'candidateProfiles'), where('employerId', '==', uid), where('studentId', '==', 'student-profile-boundary'))));
     await assertFails(getDoc(doc(db, 'offers', 'offer-profile-boundary')));
   }
   await testEnv.withSecurityRulesDisabled(async context => {
@@ -367,7 +367,7 @@ test('candidate profile reads require a verified employer and current campaign c
   const verifiedDb = roleContext(uid, 'employer').firestore();
   await assertSucceeds(getDoc(doc(verifiedDb, 'candidateProfiles', 'profile-boundary')));
   await assertSucceeds(getDoc(doc(verifiedDb, 'offers', 'offer-profile-boundary')));
-  const visible = await assertSucceeds(getDocs(query(collection(verifiedDb, 'candidateProfiles'), where('employerId', '==', uid))));
+  const visible = await assertSucceeds(getDocs(query(collection(verifiedDb, 'candidateProfiles'), where('employerId', '==', uid), where('studentId', '==', 'student-profile-boundary'))));
   assert.equal(visible.size, 1);
 
   await testEnv.withSecurityRulesDisabled(async context => {
@@ -396,7 +396,7 @@ test('employer opportunity reads are blocked until the student explicitly consen
   const employerDb = roleContext(uid, 'employer').firestore();
   await assertFails(getDoc(doc(employerDb, 'campaigns', 'campaign-with-legacy-candidate-data')));
   await assertFails(getDoc(doc(employerDb, 'opportunities', 'opportunity-pre-consent')));
-  await assertFails(getDocs(query(collection(employerDb, 'opportunities'), where('employerId', '==', uid))));
+  await assertFails(getDocs(query(collection(employerDb, 'opportunities'), where('employerId', '==', uid), where('studentId', '==', 'student-opportunity-boundary'))));
 
   await testEnv.withSecurityRulesDisabled(async context => {
     await setDoc(doc(context.firestore(), 'campaigns', 'campaign-with-legacy-candidate-data'), {
