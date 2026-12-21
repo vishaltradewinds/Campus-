@@ -100,6 +100,7 @@ after(async () => {
 test('candidate projection reads require current approved consent', async () => {
   const employer = roleContext('employer-1', 'employer');
   await seed({
+    'employers/employer-1': { id: 'employer-1', verificationStatus: 'verified' },
     'students/student-1': {
       id: 'student-1',
       campaignConsents: { 'campaign-1': { status: 'denied' } },
@@ -124,6 +125,7 @@ test('candidate projection reads require current approved consent', async () => 
 test('candidate projection reads reject consent granted to a different employer', async () => {
   const employer = roleContext('employer-1', 'employer');
   await seed({
+    'employers/employer-1': { id: 'employer-1', verificationStatus: 'verified' },
     'students/student-cross-employer': {
       id: 'student-cross-employer',
       campaignConsents: { 'campaign-1': { status: 'approved', employerId: 'employer-2' } },
@@ -245,4 +247,114 @@ test('student cannot seed protected verification, consent, evidence or placement
   await assertFails(setDoc(doc(evidence, 'students', 'student-evidence'), { name: 'Forged evidence', evidenceIds: ['evidence-forged'] }));
   const placement = roleContext('student-placement', 'student').firestore();
   await assertFails(setDoc(doc(placement, 'students', 'student-placement'), { name: 'Forged placement', placementStatus: 'placed', placedCompany: 'Fake Corp', placedSalaryLPA: 30 }));
+});
+
+
+test('only empanelled institutions can read associated student and recruitment records', async () => {
+  const uid = 'institution-read-boundary';
+  await seed({
+    'students/student-owned-by-institution': { id: 'student-owned-by-institution', institutionId: uid },
+    'offers/offer-owned-by-institution': { id: 'offer-owned-by-institution', institutionId: uid },
+    'campaigns/campaign-targeted-to-institution': { id: 'campaign-targeted-to-institution', targetedInstitutionIds: [uid] },
+    'calls/call-owned-by-institution': { id: 'call-owned-by-institution', institutionId: uid },
+    'opportunities/opportunity-owned-by-institution': { id: 'opportunity-owned-by-institution', institutionId: uid, employerId: 'employer-1', studentId: 'student-1', stage: 'invited' },
+  });
+  const paths = [
+    ['students', 'student-owned-by-institution'],
+    ['offers', 'offer-owned-by-institution'],
+    ['campaigns', 'campaign-targeted-to-institution'],
+    ['calls', 'call-owned-by-institution'],
+    ['opportunities', 'opportunity-owned-by-institution'],
+  ] as const;
+
+  for (const status of ['pending', 'rejected'] as const) {
+    await seed({ [`institutions/${uid}`]: { id: uid, empanelmentStatus: status } });
+    const db = roleContext(uid, 'institution').firestore();
+    for (const [collectionName, documentId] of paths) {
+      await assertFails(getDoc(doc(db, collectionName, documentId)), `${status} institution must not read ${collectionName}/${documentId}`);
+    }
+  }
+
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await deleteDoc(doc(context.firestore(), 'institutions', uid));
+  });
+  const missingDb = roleContext(uid, 'institution').firestore();
+  for (const [collectionName, documentId] of paths) {
+    await assertFails(getDoc(doc(missingDb, collectionName, documentId)), `missing institution profile must not read ${collectionName}/${documentId}`);
+  }
+
+  await seed({ [`institutions/${uid}`]: { id: uid, empanelmentStatus: 'empanelled' } });
+  const empanelledDb = roleContext(uid, 'institution').firestore();
+  for (const [collectionName, documentId] of paths) {
+    await assertSucceeds(getDoc(doc(empanelledDb, collectionName, documentId)), `empanelled institution should read ${collectionName}/${documentId}`);
+  }
+});
+
+test('institution student verification writes require current empanelment and remain field-limited', async () => {
+  const uid = 'institution-write-boundary';
+  await seed({
+    'students/student-verification-target': { id: 'student-verification-target', institutionId: uid, institutionVerificationStatus: 'pending' },
+  });
+  for (const status of ['pending', 'rejected'] as const) {
+    await seed({ [`institutions/${uid}`]: { id: uid, empanelmentStatus: status } });
+    const db = roleContext(uid, 'institution').firestore();
+    await assertFails(updateDoc(doc(db, 'students', 'student-verification-target'), { institutionVerificationStatus: 'verified', verificationNotes: 'reviewed' }));
+  }
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await deleteDoc(doc(context.firestore(), 'institutions', uid));
+  });
+  const missingDb = roleContext(uid, 'institution').firestore();
+  await assertFails(updateDoc(doc(missingDb, 'students', 'student-verification-target'), { institutionVerificationStatus: 'verified' }));
+
+  await seed({ [`institutions/${uid}`]: { id: uid, empanelmentStatus: 'empanelled' } });
+  const empanelledDb = roleContext(uid, 'institution').firestore();
+  await assertSucceeds(updateDoc(doc(empanelledDb, 'students', 'student-verification-target'), { institutionVerificationStatus: 'verified', verificationNotes: 'reviewed' }));
+  await assertFails(updateDoc(doc(empanelledDb, 'students', 'student-verification-target'), { institutionVerificationStatus: 'verified', platformVerificationStatus: 'verified' }));
+});
+
+test('candidate profile reads require a verified employer and current campaign consent', async () => {
+  const uid = 'employer-profile-boundary';
+  await seed({
+    'students/student-profile-boundary': {
+      id: 'student-profile-boundary',
+      campaignConsents: { 'campaign-profile-boundary': { status: 'approved', employerId: uid } },
+    },
+    'candidateProfiles/profile-boundary': { studentId: 'student-profile-boundary', employerId: uid, campaignId: 'campaign-profile-boundary', name: 'Candidate' },
+  });
+
+  for (const status of ['pending', 'rejected'] as const) {
+    await seed({ [`employers/${uid}`]: { id: uid, verificationStatus: status } });
+    await assertFails(getDoc(doc(roleContext(uid, 'employer').firestore(), 'candidateProfiles', 'profile-boundary')));
+  }
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await deleteDoc(doc(context.firestore(), 'employers', uid));
+  });
+  await assertFails(getDoc(doc(roleContext(uid, 'employer').firestore(), 'candidateProfiles', 'profile-boundary')));
+
+  await seed({ [`employers/${uid}`]: { id: uid, verificationStatus: 'verified' } });
+  await assertSucceeds(getDoc(doc(roleContext(uid, 'employer').firestore(), 'candidateProfiles', 'profile-boundary')));
+});
+
+test('employer opportunity reads are blocked until the student explicitly consents', async () => {
+  const uid = 'employer-opportunity-boundary';
+  await seed({
+    [`employers/${uid}`]: { id: uid, verificationStatus: 'verified' },
+    'students/student-opportunity-boundary': { id: 'student-opportunity-boundary', institutionId: 'institution-opp' },
+    'opportunities/opportunity-pre-consent': {
+      id: 'opportunity-pre-consent', employerId: uid, studentId: 'student-opportunity-boundary',
+      institutionId: 'institution-opp', campaignId: 'campaign-opp', stage: 'invited',
+    },
+  });
+  const employerDb = roleContext(uid, 'employer').firestore();
+  await assertFails(getDoc(doc(employerDb, 'opportunities', 'opportunity-pre-consent')));
+  await assertFails(getDocs(query(collection(employerDb, 'opportunities'), where('employerId', '==', uid))));
+
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'opportunities', 'opportunity-pre-consent'), {
+      stage: 'assessment_pending', consentedAt: '2026-12-21T12:00:00.000Z',
+    });
+  });
+  await assertSucceeds(getDoc(doc(employerDb, 'opportunities', 'opportunity-pre-consent')));
+  const visible = await assertSucceeds(getDocs(query(collection(employerDb, 'opportunities'), where('employerId', '==', uid))));
+  assert.equal(visible.size, 1);
 });
