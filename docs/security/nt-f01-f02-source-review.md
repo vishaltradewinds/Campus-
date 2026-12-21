@@ -1,8 +1,8 @@
 # NT-F01 / NT-F02 source-level security review
 
-**Review status:** source inspection completed; infrastructure evidence and independent review pending  
+**Review status:** source inspection completed; infrastructure evidence and independent review pending; prior CI snapshot is historical
 **Reviewed branch:** `security/payment-integrity`  
-**Verified CI head:** `6b53a938e61b6ac15826a836671749809585e1e1`  
+**Historical CI head:** `6b53a938e61b6ac15826a836671749809585e1e1`
 **Scope:** Firestore access architecture, privileged server mutations, role enforcement, and Firestore Security Rules. This is not a production IAM inspection or penetration test.
 
 ## NT-F01 — production database privileges
@@ -100,3 +100,12 @@ Existing campaign documents that contain `candidateOpportunities` are intentiona
 - Production IAM, deployed Firebase assurance, Razorpay provider-side permissions, operational controls, and independent human security review remain separate open gates.
 
 **Disposition: source remediation implemented; exact-head tests and CI pending; PR remains draft/open/unmerged; Production HOLD.**
+
+
+## Current checkpoint — 21 Dec 2026
+
+- Current PR source head: `241b1746ed6bfe944322a002b15d94e9cfeedd50`.
+- The earlier successful gate statement above is historical and must not be read as validation of the current head.
+- At predecessor head `0c341b3d53d5580055d4fe3c9e98af1a67c05a9b`, CI #959 passed, while Production Gate #1006 failed in two Firestore emulator list-query tests (22/24 passed). The failures arose because employer list queries constrained only by employerId did not also constrain studentId, which the consent rule needs to evaluate. The source rules were not relaxed.
+- Test-only correction at current head `241b1746ed6bfe944322a002b15d94e9cfeedd50` adds the studentId equality constraint to the affected candidate-profile and opportunity list queries. Exact-head CI and Production Gate #1007 are queued/running; no result is claimed here.
+- PR remains draft/open/unmerged; production remains HOLD. Independent human review and production assurance remain outstanding.
