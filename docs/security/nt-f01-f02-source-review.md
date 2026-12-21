@@ -10,8 +10,9 @@
 ### Verified from source
 - The application accesses Firestore through the Firestore REST API in `server/trustedBackend.ts`.
 - `token()` uses a caller Firebase ID token when `firebaseIdTokenContext` is populated; otherwise it obtains `GOOGLE_OAUTH_ACCESS_TOKEN` or a Google Compute metadata service-account token.
-- Ordinary profile mutations, commercial order reservation/completion, candidate projection, recruitment transitions, and evidence submission use caller-token context in the inspected paths.
-- Matched-order reconciliation and authorized match-insight context paths deliberately use server workload identity and contain their own server-side authorization checks. Reconciliation requires distinct proposer and approver UIDs.
+- HTTP routes verify the Firebase ID token and derive the actor UID from the verified identity. Read-only employer authorization lookups may use caller-token context.
+- Server-owned writes to audit events, recruitment records, Career Passport evidence, candidate projections, and commercial ledgers use Google workload identity because Firestore Rules deliberately deny browser writes to those collections. Each corresponding backend handler re-reads the authoritative user record and enforces role, tenant ownership, consent, and request/payload identity before writing. This is a privileged server boundary and therefore requires complete route inventory and independent review.
+- Matched-order reconciliation and authorized match-insight context also use server workload identity and contain their own server-side authorization checks. Reconciliation requires distinct proposer and approver UIDs.
 - No service-account key or OAuth access token is embedded in the inspected source.
 
 ### Not verified
@@ -118,6 +119,7 @@ Current PR source head: `637f6e8fffeccf55cc22ab10849b7f53ef57a31d`.
 
 Additional source engineering completed after the prior validation checkpoint:
 
+- Server-owned writes now use workload identity after verified HTTP caller identity and independent server-side authorization; caller tokens are not used for domain/audit ledger writes.
 - Recruitment transition idempotency now stores and checks an actor/action/payload fingerprint. Reusing a request ID for a changed payload or unverifiable historical event fails closed.
 - Career Passport evidence submission replay checks the original student, claim, source, URI, and expiry attributes; conflicting evidence-ID or request-ID reuse fails closed.
 - Candidate projection replay binds to the current consent scope. Firestore candidate-profile reads additionally require the projection's `consentUpdatedAt` to equal the student's current campaign-consent version. Revocation, scope changes, and subsequent re-consent therefore invalidate stale materialized profile fields until a fresh projection is provisioned.
