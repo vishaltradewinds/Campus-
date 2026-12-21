@@ -8,6 +8,13 @@ type Doc = Record<string, any>;
 const firestoreValue = (value: any): any => value === null ? { nullValue: 'NULL_VALUE' } : typeof value === 'string' ? { stringValue: value } : typeof value === 'boolean' ? { booleanValue: value } : typeof value === 'number' ? { integerValue: String(value) } : Array.isArray(value) ? { arrayValue: { values: value.map(firestoreValue) } } : { mapValue: { fields: Object.fromEntries(Object.entries(value).map(([k, v]) => [k, firestoreValue(v)])) } };
 const firestoreDoc = (path: string, data: Doc) => ({ name: `projects/nexustalent-test/databases/(default)/documents/${path}`, fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, firestoreValue(v)])) });
 function installMock(docs: Record<string, Doc | null>) {
+  const seededDocs: Record<string, Doc | null> = { ...docs };
+  for (const [path, value] of Object.entries(docs)) {
+    if (!path.startsWith('users/') || !value) continue;
+    const uid = path.slice('users/'.length);
+    if (value.role === 'employer' && !Object.prototype.hasOwnProperty.call(seededDocs, `employers/${uid}`)) seededDocs[`employers/${uid}`] = { verificationStatus: 'verified' };
+    if (value.role === 'institution' && !Object.prototype.hasOwnProperty.call(seededDocs, `institutions/${uid}`)) seededDocs[`institutions/${uid}`] = { empanelmentStatus: 'empanelled' };
+  }
   const calls: Array<{ url: string; init?: RequestInit }> = [];
   (globalThis as any).fetch = async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input); calls.push({ url, init });
@@ -24,7 +31,7 @@ function installMock(docs: Record<string, Doc | null>) {
     const transactionQuery = url.indexOf('?transaction=', documentsStart);
     if (documentsStart < 0 || transactionQuery < 0) return new Response('{}', { status: 404 });
     const key = decodeURIComponent(url.slice(documentsStart + documentsMarker.length, transactionQuery));
-    const data = docs[key];
+    const data = seededDocs[key];
     if (!data) return new Response(JSON.stringify({ error: { message: 'not found' } }), { status: 404 });
     return new Response(JSON.stringify(firestoreDoc(key, data)), { status: 200, headers: { 'content-type': 'application/json' } });
   };
@@ -1225,4 +1232,36 @@ test('commercial order reservation rejects a caller-supplied description or curr
     /does not match the authoritative campaign quote/
   );
   assert.equal(calls.some(call => call.url.includes(':commit')), false);
+});
+
+test('unverified employers cannot create campaigns, dispatch calls, parse demand, or purchase campaigns', async () => {
+  for (const status of ['pending', 'rejected', null] as const) {
+    const calls = installMock({ 'users/employer-unverified': { role: 'employer' }, 'employers/employer-unverified': status === null ? null : { verificationStatus: status }, 'campaigns/campaign-unverified': { employerId: 'employer-unverified', targetedInstitutionIds: ['inst-1'], requirement: { role: 'Analyst', vacancies: 2 } } });
+    await assert.rejects(() => backend.executeRecruitmentTransition({ actorUid: 'employer-unverified', requestId: `create-${status || 'missing'}-01`, action: 'CREATE_REQUIREMENT_CAMPAIGN', payload: { requirement: { id: 'req-unverified', employerId: 'employer-unverified' }, campaign: { id: 'camp-unverified', requirementId: 'req-unverified', employerId: 'employer-unverified' } } }), /Verified employer authorization is required/);
+    await assert.rejects(() => backend.executeRecruitmentTransition({ actorUid: 'employer-unverified', requestId: `dispatch-${status || 'missing'}-01`, action: 'SEND_CALLS', payload: { campaignId: 'campaign-unverified', calls: [{ id: 'call-unverified', campaignId: 'campaign-unverified', employerId: 'employer-unverified', institutionId: 'inst-1' }] } }), /Verified employer authorization is required/);
+    await assert.rejects(() => backend.authorizeCommercialCampaign('employer-unverified', 'campaign-unverified'), /Verified employer authorization is required/);
+    await assert.rejects(() => backend.reserveCommercialOrder({ actorUid: 'employer-unverified', requestId: `reserve-${status || 'missing'}-01`, invoiceId: `invoice-${status || 'missing'}-01`, ownerUid: 'employer-unverified', amountMinor: 300000, currency: 'INR', description: 'Analyst', campaignId: 'campaign-unverified' }), /Verified employer authorization is required/);
+    await assert.rejects(() => backend.authorizeEmployerDemandParsing('employer-unverified'), /Verified employer authorization is required/);
+    assert.equal(calls.some(call => call.url.includes(':commit')), false);
+  }
+});
+
+test('pending, rejected, or missing institutions cannot respond to calls or activate students', async () => {
+  for (const status of ['pending', 'rejected', null] as const) {
+    installMock({ 'users/institution-unverified': { role: 'institution' }, 'institutions/institution-unverified': status === null ? null : { empanelmentStatus: status } });
+    await assert.rejects(() => backend.executeRecruitmentTransition({ actorUid: 'institution-unverified', requestId: `respond-${status || 'missing'}-01`, action: 'RESPOND_CALL', payload: { callId: 'call-12345678', status: 'accepted' } }), /Empanelled institution authorization is required/);
+    await assert.rejects(() => backend.executeRecruitmentTransition({ actorUid: 'institution-unverified', requestId: `activate-${status || 'missing'}-01`, action: 'ACTIVATE_STUDENTS', payload: { callId: 'call-12345678', studentIds: ['student-12345678'] } }), /Empanelled institution authorization is required/);
+    await assert.rejects(() => backend.executeTrustedProfileMutation({ actorUid: 'institution-unverified', requestId: `publish-${status || 'missing'}-01`, action: 'PUBLISH_INSTITUTION_AVAILABILITY', payload: { institutionId: 'institution-unverified', count: 10, batchYear: 2027, branch: 'CS', description: 'Available students' } }), /Empanelled institution authorization is required/);
+  }
+});
+
+test('verified employer and empanelled institution remain eligible for their guarded actions', async () => {
+  const employerCalls = installMock({ 'users/employer-verified': { role: 'employer' }, 'employers/employer-verified': { verificationStatus: 'verified' }, 'campaigns/campaign-verified': { employerId: 'employer-verified', targetedInstitutionIds: ['institution-verified'], requirement: { role: 'Engineer', vacancies: 4 } } });
+  const quote = await backend.authorizeCommercialCampaign('employer-verified', 'campaign-verified');
+  assert.equal(quote.vacancies, 4);
+  assert.equal(employerCalls.some(call => call.url.includes(':commit')), false);
+  const institutionCalls = installMock({ 'users/institution-verified': { role: 'institution' }, 'institutions/institution-verified': { empanelmentStatus: 'empanelled' }, 'calls/call-verified': { id: 'call-verified', campaignId: 'campaign-verified', institutionId: 'institution-verified', status: 'pending' }, 'campaigns/campaign-verified': { id: 'campaign-verified', funnel: { institutionsAccepted: 0 } } });
+  const result = await backend.executeRecruitmentTransition({ actorUid: 'institution-verified', requestId: 'respond-verified-01', action: 'RESPOND_CALL', payload: { callId: 'call-verified', status: 'accepted' } });
+  assert.equal(result.replayed, false);
+  assert.equal(institutionCalls.some(call => call.url.includes(':commit')), true);
 });
