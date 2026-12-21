@@ -29,7 +29,8 @@ Razorpay is the initial provider adapter. The trusted server:
 - never accepts a client-supplied paid/settled flag;
 - validates webhook HMAC before processing;
 - uses the provider event identifier for replay protection;
-- updates invoice state only from trusted webhook events.
+- updates invoice state only from trusted webhook events;
+- records each provider event idempotently and prevents stale failure events from downgrading a captured invoice or late capture events from erasing a recorded refund.
 
 Razorpay API keys and webhook secrets are server-only. The provider integration follows Razorpay's published security guidance to keep API secrets out of source control and validate webhook HMAC.
 
