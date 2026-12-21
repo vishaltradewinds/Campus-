@@ -376,10 +376,12 @@ export async function completeCommercialOrder(input:CommercialOrderReservationIn
    if(reservation.status!=='creating')throw new Error('Commercial order reservation is not completable');
    const invoicePath=nameOf('invoices',input.invoiceId),existing=await readTx(invoicePath,t);
    if(existing)throw new Error('Invoice identifier already exists outside its reservation');
+   const orderIndexPath=nameOf('razorpayOrderIndex',hash(input.providerOrderId));
+   if(await readTx(orderIndexPath,t))throw new Error('Provider order identifier is already indexed to an invoice');
    const now=new Date().toISOString(),auditId=hash(input.requestId+':'+input.actorUid+':COMMERCIAL_INVOICE');
    const invoice={id:input.invoiceId,ownerUid:input.ownerUid,amountMinor:input.amountMinor,currency:input.currency.toUpperCase(),description:input.description,campaignId:input.campaignId||'',provider:'razorpay',providerOrderId:input.providerOrderId,status:'issued',createdAt:now};
    const event={id:auditId,eventId:auditId,ownerUid:input.ownerUid,type:'invoice_issued',invoiceId:input.invoiceId,providerOrderId:input.providerOrderId,amountMinor:input.amountMinor,currency:input.currency.toUpperCase(),timestamp:now,immutable:true};
-   const writes:any[]=[{name:invoicePath,data:invoice},{name:nameOf('billingEvents',auditId),data:event},{name:path,data:{...reservation,status:'created',providerOrderId:input.providerOrderId,completedAt:now}},{name:nameOf('razorpayOrderIndex',hash(input.providerOrderId)),data:{providerOrderId:input.providerOrderId,invoiceId:input.invoiceId,createdAt:now}}];
+   const writes:any[]=[{name:invoicePath,data:invoice},{name:nameOf('billingEvents',auditId),data:event},{name:path,data:{...reservation,status:'created',providerOrderId:input.providerOrderId,completedAt:now}},{name:orderIndexPath,data:{providerOrderId:input.providerOrderId,invoiceId:input.invoiceId,createdAt:now}}];
    if(input.campaignId)writes.push({name:nameOf('campaignCharges',input.invoiceId),data:{id:input.invoiceId,invoiceId:input.invoiceId,campaignId:input.campaignId,employerId:input.ownerUid,amountMinor:input.amountMinor,currency:input.currency.toUpperCase(),status:'pending',provider:'razorpay',providerOrderId:input.providerOrderId,createdAt:now}});
    await commit(t,writes);return {invoiceId:input.invoiceId,replayed:false};
   }catch(e){await rollback(t);throw e;}
@@ -464,7 +466,17 @@ export async function recordRazorpayWebhook(input:{eventId:string;eventType:stri
    const payloadFingerprint=hash(stableJson({eventType:input.eventType,orderId:input.orderId||'',paymentId:input.paymentId||'',invoiceId:input.invoiceId||'',refundId:input.refundId||'',refundAmountMinor:input.refundAmountMinor??null,status:input.status,amountMinor:input.amountMinor??null,currency:String(input.currency||'INR').toUpperCase()}));
    const existing=await readTx(nameOf('billingEvents',input.eventId),t);
    if(existing){
-    if(existing.payloadFingerprint&&existing.payloadFingerprint!==payloadFingerprint){await rollback(t);throw new Error('Webhook event identifier was reused with a conflicting payload');}
+    const legacyPayloadMatches=!existing.payloadFingerprint
+      &&existing.type===input.eventType
+      &&String(existing.orderId||'')===String(input.orderId||'')
+      &&String(existing.paymentId||'')===String(input.paymentId||'')
+      &&String(existing.invoiceId||'')===String(input.invoiceId||'')
+      &&String(existing.refundId||'')===String(input.refundId||'')
+      &&Number(existing.refundAmountMinor||0)===Number(input.refundAmountMinor||0)
+      &&String(existing.reportedStatus||'')===String(input.status||'')
+      &&Number(existing.amountMinor||0)===Number(input.amountMinor||0)
+      &&String(existing.currency||'INR').toUpperCase()===String(input.currency||'INR').toUpperCase();
+    if(existing.payloadFingerprint!==payloadFingerprint&&!legacyPayloadMatches){await rollback(t);throw new Error('Webhook event identifier was reused with a conflicting or unverifiable payload');}
     await rollback(t);return {replayed:true,quarantined:existing.status==='quarantined_mismatch'||existing.status==='unmatched'};
    }
    const now=new Date().toISOString();let invoice:any=null;
