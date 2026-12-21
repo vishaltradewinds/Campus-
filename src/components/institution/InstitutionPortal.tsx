@@ -389,6 +389,7 @@ export const InstitutionPortal: React.FC = () => {
           </button>
         </div>
       )}
+      {activationErrorMessage && <div role="alert" className="border border-red-300 bg-red-50 text-red-700 px-4 py-3 text-xs font-mono">{activationErrorMessage}</div>}
 
       {/* TAB 1: COMPANY INVITATIONS */}
       {activeTab === 'inbox' && (
@@ -934,6 +935,7 @@ export const InstitutionPortal: React.FC = () => {
                 <span>BATCH AVAILABILITY POSTED TO EMPLOYERS SUCCESSFULLY</span>
               </div>
             )}
+            {pubError && <div role="alert" className="mb-4 border border-red-300 bg-red-50 text-red-700 px-4 py-3 text-xs font-mono">{pubError}</div>}
 
             <form onSubmit={handlePublishAvailability} className="space-y-4 max-w-2xl bg-white p-5 border border-slate-300">
               <div className="grid grid-cols-2 gap-4">
@@ -1417,6 +1419,7 @@ export const InstitutionPortal: React.FC = () => {
             </div>
 
             <form onSubmit={handleConfirmResponse} className="p-6 space-y-4 text-xs font-mono">
+            {callResponseError && <div role="alert" className="border border-red-300 bg-red-50 text-red-700 px-3 py-2 text-xs font-mono">{callResponseError}</div>}
               <div className="bg-white p-3 border border-slate-300">
                 <span className="font-bold text-indigo-600 uppercase block">JOB REQUIREMENTS:</span>
                 <p className="text-slate-600 mt-0.5 font-sans">
