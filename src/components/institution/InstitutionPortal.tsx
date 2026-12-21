@@ -78,6 +78,8 @@ export const InstitutionPortal: React.FC = () => {
   const [selectedCallForActivation, setSelectedCallForActivation] = useState<string>('');
   const [selectedStudentIdsToActivate, setSelectedStudentIdsToActivate] = useState<string[]>([]);
   const [activationSuccessMessage, setActivationSuccessMessage] = useState<string | null>(null);
+  const [activationErrorMessage, setActivationErrorMessage] = useState<string | null>(null);
+  const [callResponseError, setCallResponseError] = useState<string | null>(null);
 
   // Publish Availability State
   const [pubBatchYear, setPubBatchYear] = useState<number>(2027);
@@ -87,6 +89,7 @@ export const InstitutionPortal: React.FC = () => {
     'Describe only currently verified placement availability. Do not include unverified counts, rankings, certifications, or outcomes.'
   );
   const [pubSuccess, setPubSuccess] = useState(false);
+  const [pubError, setPubError] = useState<string | null>(null);
 
   // Calls targeted for this institution
   const myCalls = callsForTalent.filter((c) => c.institutionId === currentInstitution.id);
@@ -130,6 +133,7 @@ export const InstitutionPortal: React.FC = () => {
 
   // Open Response Modal
   const handleOpenResponseModal = (call: CallForTalent, defaultStatus: CallStatus = 'accepted') => {
+    setCallResponseError(null);
     setSelectedCallToRespond(call);
     setResponseAction(defaultStatus);
     setOfferedCount(call.vacanciesRequested * 2);
@@ -144,40 +148,58 @@ export const InstitutionPortal: React.FC = () => {
     }
   };
 
-  const handleConfirmResponse = (e: React.FormEvent) => {
+  const handleConfirmResponse = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCallToRespond) return;
-    respondToCallForTalent(
-      selectedCallToRespond.id,
-      responseAction,
-      responseNotes,
-      offeredCount,
-      responseAction === 'counter' ? counterDays : undefined
-    );
-    setSelectedCallToRespond(null);
+    setCallResponseError(null);
+    try {
+      await respondToCallForTalent(
+        selectedCallToRespond.id,
+        responseAction,
+        responseNotes,
+        offeredCount,
+        responseAction === 'counter' ? counterDays : undefined
+      );
+      setSelectedCallToRespond(null);
+      setVerificationFeedback('Institution response recorded successfully.');
+    } catch (error) {
+      console.error('Institution call response failed', error);
+      setCallResponseError('The response could not be recorded. Verify institution empanelment and refresh the call before retrying.');
+    }
   };
 
-  const handleActivateStudents = () => {
+  const handleActivateStudents = async () => {
     if (!selectedCallForActivation || selectedStudentIdsToActivate.length === 0) return;
-    activateInstitutionStudents(selectedCallForActivation, selectedStudentIdsToActivate);
-    setActivationSuccessMessage(
-      `Invited ${selectedStudentIdsToActivate.length} students. They can now review and choose to apply!`
-    );
-    setSelectedStudentIdsToActivate([]);
-    setTimeout(() => setActivationSuccessMessage(null), 5000);
+    setActivationErrorMessage(null);
+    try {
+      const count = selectedStudentIdsToActivate.length;
+      await activateInstitutionStudents(selectedCallForActivation, selectedStudentIdsToActivate);
+      setActivationSuccessMessage(`Invited ${count} students. They can now review and choose to apply!`);
+      setSelectedStudentIdsToActivate([]);
+      setTimeout(() => setActivationSuccessMessage(null), 5000);
+    } catch (error) {
+      console.error('Student activation failed', error);
+      setActivationErrorMessage('Students could not be activated. Confirm the institution accepted this call and refresh the campaign.');
+    }
   };
 
-  const handlePublishAvailability = (e: React.FormEvent) => {
+  const handlePublishAvailability = async (e: React.FormEvent) => {
     e.preventDefault();
-    publishInstitutionAvailability(
-      currentInstitution.id,
-      pubBatchYear,
-      pubBranch,
-      pubCount,
-      pubDesc
-    );
-    setPubSuccess(true);
-    setTimeout(() => setPubSuccess(false), 4000);
+    setPubError(null);
+    try {
+      await publishInstitutionAvailability(
+        currentInstitution.id,
+        pubBatchYear,
+        pubBranch,
+        pubCount,
+        pubDesc
+      );
+      setPubSuccess(true);
+      setTimeout(() => setPubSuccess(false), 4000);
+    } catch (error) {
+      console.error('Institution availability publication failed', error);
+      setPubError('Availability was not published. Confirm institution empanelment and validate the batch details.');
+    }
   };
 
   return (
