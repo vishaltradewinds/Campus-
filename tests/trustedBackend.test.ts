@@ -1153,3 +1153,76 @@ test('identity lifecycle keeps claims_pending after Auth update failure and allo
   const finalCommit = retryCalls.filter(c => c.url.includes(':commit')).at(-1);
   assert.ok(String(finalCommit?.init?.body).includes('"completed"'));
 });
+
+
+test('commercial campaign quote is derived from authoritative campaign records', async () => {
+  installMock({
+    'users/employer-authoritative': { role: 'employer' },
+    'campaigns/campaign-authoritative': {
+      employerId: 'employer-authoritative',
+      title: 'Authoritative campaign',
+      targetedInstitutionIds: ['institution-1', 'institution-2', 'institution-2'],
+      requirement: { role: 'Backend Engineer', vacancies: 12 },
+    },
+  });
+  const authorized = await backend.authorizeCommercialCampaign('employer-authoritative', 'campaign-authoritative');
+  assert.equal(authorized.institutions, 2);
+  assert.equal(authorized.vacancies, 12);
+  assert.equal(authorized.description, 'Backend Engineer');
+  assert.equal(authorized.quote.totalMinor, 2_500_000 + (2 * 25_000) + (12 * 5_000));
+});
+
+test('commercial campaign quote rejects missing or invalid authoritative quantities', async () => {
+  installMock({
+    'users/employer-invalid': { role: 'employer' },
+    'campaigns/campaign-invalid': {
+      employerId: 'employer-invalid',
+      targetedInstitutionIds: ['institution-1'],
+      requirement: { role: 'Analyst', vacancies: 0 },
+    },
+  });
+  await assert.rejects(
+    () => backend.authorizeCommercialCampaign('employer-invalid', 'campaign-invalid'),
+    /valid authoritative institution or vacancy quantities/
+  );
+});
+
+test('commercial order reservation rejects a caller-supplied amount that differs from the authoritative campaign quote', async () => {
+  const calls = installMock({
+    'users/employer-tamper': { role: 'employer' },
+    'campaigns/campaign-tamper': {
+      employerId: 'employer-tamper',
+      targetedInstitutionIds: ['institution-1', 'institution-2'],
+      requirement: { role: 'Engineer', vacancies: 20 },
+    },
+  });
+  await assert.rejects(
+    () => backend.reserveCommercialOrder({
+      actorUid: 'employer-tamper', requestId: 'tamper-request-001', invoiceId: 'inv-tamper-001',
+      ownerUid: 'employer-tamper', amountMinor: 1, currency: 'INR', description: 'Engineer',
+      campaignId: 'campaign-tamper',
+    }),
+    /does not match the authoritative campaign quote/
+  );
+  assert.equal(calls.some(call => call.url.includes(':commit')), false);
+});
+
+test('commercial order reservation rejects a caller-supplied description or currency mismatch', async () => {
+  const calls = installMock({
+    'users/employer-tamper-2': { role: 'employer' },
+    'campaigns/campaign-tamper-2': {
+      employerId: 'employer-tamper-2',
+      targetedInstitutionIds: ['institution-1'],
+      requirement: { role: 'Data Engineer', vacancies: 5 },
+    },
+  });
+  await assert.rejects(
+    () => backend.reserveCommercialOrder({
+      actorUid: 'employer-tamper-2', requestId: 'tamper-request-002', invoiceId: 'inv-tamper-002',
+      ownerUid: 'employer-tamper-2', amountMinor: 2_800_000, currency: 'USD', description: 'Forged description',
+      campaignId: 'campaign-tamper-2',
+    }),
+    /does not match the authoritative campaign quote/
+  );
+  assert.equal(calls.some(call => call.url.includes(':commit')), false);
+});
