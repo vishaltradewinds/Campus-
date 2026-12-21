@@ -532,10 +532,11 @@ export async function getAuthorizedAssessmentSubmission(input:{actorUid:string;o
    if(!actor||actor.role!=='employer')throw new Error('Only an employer can review candidate assessments');
    await requireVerifiedEmployer(input.actorUid,t);
    if(!o||o.employerId!==input.actorUid||o.stage!=='assessment_completed')throw new Error('Assessment opportunity was not found or is not reviewable');
-   const student=await readTx(nameOf('students',o.studentId),t),consent=student?.campaignConsents?.[o.campaignId];
-   if(!student||!o.consentedAt||!consent||consent.status!=='approved'||consent.employerId!==o.employerId)throw new Error('Current explicit candidate consent is required to view this assessment');
+   const [student,campaign]=await Promise.all([readTx(nameOf('students',o.studentId),t),readTx(nameOf('campaigns',o.campaignId),t)]);
+   const consent=student?.campaignConsents?.[o.campaignId];
+   if(!student||!campaign||campaign.employerId!==o.employerId||!o.consentedAt||!consent||consent.status!=='approved'||consent.employerId!==o.employerId)throw new Error('Current explicit candidate consent is required to view this assessment');
    const submission=await readTx(nameOf('assessmentSubmissions',hash(`assessment:${o.id}`)),t);
-   if(!submission||submission.opportunityId!==o.id||submission.responseHash!==o.assessmentEvidenceHash)throw new Error('Authoritative assessment submission was not found');
+   if(!submission||submission.opportunityId!==o.id||submission.studentId!==o.studentId||submission.employerId!==o.employerId||submission.campaignId!==o.campaignId||submission.responseHash!==o.assessmentEvidenceHash)throw new Error('Authoritative assessment submission was not found');
    await rollback(t);
    return {templateId:String(submission.templateId),responseText:String(submission.responseText),submittedAt:String(submission.submittedAt),responseHash:String(submission.responseHash)};
   }catch(error){await rollback(t);throw error;}
@@ -740,10 +741,11 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     const o=await must('opportunities',String(p.opportunityId||''));
     if(o.employerId!==input.actorUid)throw new Error('Employer is not authorized for this opportunity');
     if(o.stage!=='assessment_completed'||!o.assessmentEvidenceHash)throw new Error('A submitted assessment is required before review');
-    const student=await must('students',o.studentId),consent=student.campaignConsents?.[o.campaignId];
+    const student=await must('students',o.studentId),campaign=await must('campaigns',o.campaignId),consent=student.campaignConsents?.[o.campaignId];
+    if(campaign.employerId!==o.employerId)throw new Error('Opportunity employer does not match its campaign');
     if(!o.consentedAt||!consent||consent.status!=='approved'||consent.employerId!==o.employerId)throw new Error('Current explicit candidate consent is required for assessment review');
     const submissionId=hash(`assessment:${o.id}`),submissionPath=nameOf('assessmentSubmissions',submissionId),submission=await readTx(submissionPath,t);
-    if(!submission||submission.opportunityId!==o.id||submission.responseHash!==o.assessmentEvidenceHash||submission.status!=='pending_human_review')throw new Error('The authoritative assessment submission is missing, stale, or already reviewed');
+    if(!submission||submission.opportunityId!==o.id||submission.studentId!==o.studentId||submission.employerId!==o.employerId||submission.campaignId!==o.campaignId||submission.responseHash!==o.assessmentEvidenceHash||submission.status!=='pending_human_review')throw new Error('The authoritative assessment submission is missing, stale, or already reviewed');
     const score=Number(p.score),decision=String(p.decision||''),notes=String(p.notes||'').trim();
     if(!Number.isInteger(score)||score<0||score>100||!['pass','fail'].includes(decision)||notes.length<10||notes.length>2000)throw new Error('Assessment review requires a 0–100 score, pass/fail decision, and meaningful review notes');
     writes.push({name:nameOf('opportunities',o.id),data:{...o,assessmentScore:score,assessmentStatus:'reviewed',assessmentReviewDecision:decision,assessmentReviewNotes:notes,assessmentReviewedAt:now,assessmentReviewedBy:input.actorUid}});
