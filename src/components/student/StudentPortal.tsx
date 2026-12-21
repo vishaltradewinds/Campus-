@@ -494,7 +494,7 @@ export const StudentPortal: React.FC = () => {
                   <span>My Active Campus Applications ({activeApplications.length})</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5 font-sans">
-                  Track your evaluation stages, assessment scores, and job offers
+                  Track your evaluation stages, assessment submissions, and job offers
                 </p>
               </div>
             </div>
