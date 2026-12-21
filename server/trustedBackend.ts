@@ -354,8 +354,17 @@ export async function reserveCommercialOrder(input:CommercialOrderReservationInp
 export async function completeCommercialOrder(input:CommercialOrderReservationInput & {providerOrderId:string}){
  return firebaseIdTokenContext.run('',async()=>{
   const t=await begin(); try{
+   if(input.actorUid!==input.ownerUid||!input.providerOrderId||input.providerOrderId.length>200)throw new Error('Commercial order completion identity or provider order identifier is invalid');
+   const actor=await readTx(nameOf('users',input.actorUid),t);
+   if(!actor||!['employer','institution','super_admin'].includes(actor.role))throw new Error('Commercial invoicing is not authorized');
+   if(actor.role==='employer')await requireVerifiedEmployer(input.actorUid,t);
+   if(input.campaignId){
+    if(actor.role!=='employer')throw new Error('Only the campaign owner employer can complete a campaign invoice');
+    const campaign=await readTx(nameOf('campaigns',input.campaignId),t);
+    if(!campaign||campaign.employerId!==input.actorUid)throw new Error('Employer is not authorized for this campaign');
+   }
    const id=commercialRequestId(input.actorUid,input.requestId),path=nameOf('commercialOrderRequests',id),reservation=await readTx(path,t);
-   if(!reservation||reservation.requestHash!==commercialRequestHash(input)||reservation.invoiceId!==input.invoiceId)throw new Error('Commercial order reservation was not found or did not match');
+   if(!reservation||reservation.requestHash!==commercialRequestHash(input)||reservation.invoiceId!==input.invoiceId||reservation.actorUid!==input.actorUid||reservation.ownerUid!==input.ownerUid)throw new Error('Commercial order reservation was not found or did not match');
    if(reservation.status==='created'){
     if(reservation.providerOrderId!==input.providerOrderId)throw new Error('Commercial order provider identifier mismatch');
     await rollback(t);return {invoiceId:reservation.invoiceId,replayed:true};
