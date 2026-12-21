@@ -177,6 +177,7 @@ export const StudentPortal: React.FC = () => {
   const [isRunningDiagnostic, setIsRunningDiagnostic] = useState(false);
   const [diagnosticResult, setDiagnosticResult] = useState<string | null>(null);
   const [assessmentDoneMsg, setAssessmentDoneMsg] = useState<string | null>(null);
+  const [assessmentErrorMsg, setAssessmentErrorMsg] = useState<string | null>(null);
 
   // Switch domain template
   const handleSelectTemplate = (tmpl: DomainAssessmentTemplate) => {
@@ -211,18 +212,24 @@ export const StudentPortal: React.FC = () => {
     }, 800);
   };
 
-  const handleCompleteAssessment = () => {
+  const handleCompleteAssessment = async () => {
+    if (isSubmittingAssessment) return;
     setIsSubmittingAssessment(true);
-    setTimeout(() => {
+    setAssessmentErrorMsg(null);
+    setAssessmentDoneMsg(null);
+    try {
       const oppToUpdate = selectedAssessmentOpp || myOpportunities.find((o) => o.stage === 'consented' || o.stage === 'assessment_pending') || myOpportunities[0];
-      if (oppToUpdate) {
-        advanceCandidateStage(oppToUpdate.id, 'assessment_completed', { assessmentResponse: candidateWork, assessmentTemplateId: selectedAssessmentTemplate.domainId });
-      }
-      setIsSubmittingAssessment(false);
+      if (!oppToUpdate) throw new Error('No active consented opportunity is available for this assessment');
+      await advanceCandidateStage(oppToUpdate.id, 'assessment_completed', { assessmentResponse: candidateWork, assessmentTemplateId: selectedAssessmentTemplate.domainId });
       setSelectedAssessmentOpp(null);
-      setAssessmentDoneMsg(`Domain Skill Assessment submitted successfully! Assessment submitted successfully. Pending verification for ${selectedAssessmentTemplate.courseTitle}.`);
+      setAssessmentDoneMsg(`Assessment submission received. It is pending employer human review for ${selectedAssessmentTemplate.courseTitle}.`);
       setTimeout(() => setAssessmentDoneMsg(null), 6000);
-    }, 1200);
+    } catch (error) {
+      console.error('Assessment submission failed', error);
+      setAssessmentErrorMsg('Assessment was not submitted. Confirm your active consented application and retry.');
+    } finally {
+      setIsSubmittingAssessment(false);
+    }
   };
 
   const handleAcceptOffer = (opp: StudentConsentOpportunity) => {
@@ -433,6 +440,7 @@ export const StudentPortal: React.FC = () => {
           <span>{assessmentDoneMsg}</span>
         </div>
       )}
+      {assessmentErrorMsg && <div role="alert" className="border border-red-300 bg-red-50 text-red-700 px-4 py-3 text-xs font-mono">{assessmentErrorMsg}</div>}
 
       {/* TAB 1: COMPANY PERMISSIONS */}
       {activeTab === 'consent_matrix' && <StudentConsentMatrix />}
