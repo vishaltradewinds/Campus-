@@ -219,7 +219,7 @@ export const EmployerPortal: React.FC = () => {
 
   const handleOpenAssessmentReview = async (candidate: { opportunity: any; studentName: string; institutionName: string; role: string }) => {
     setAssessmentReviewCandidate(candidate);
-    setAssessmentReviewScore(70);
+    setAssessmentReviewScore(0);
     setAssessmentReviewDecision('');
     setAssessmentReviewNotes('');
     setAssessmentReviewError(null);
@@ -1426,6 +1426,12 @@ export const EmployerPortal: React.FC = () => {
             </div>
             <form onSubmit={handleSubmitAssessmentReview} className="p-5 space-y-4">
               <p className="text-xs text-slate-600">Review the candidate's submitted work against the campaign requirements. The score and decision below are entered by the employer reviewer; the platform does not infer a score from response length.</p>
+              {activeRequirement?.assessmentRequirements?.length ? (
+                <div className="p-3 border border-slate-200">
+                  <div className="text-[10px] font-mono font-bold uppercase text-slate-500 mb-2">Campaign assessment criteria</div>
+                  <ul className="list-disc pl-5 space-y-1 text-xs text-slate-700">{activeRequirement.assessmentRequirements.map((criterion, index) => <li key={index}>{criterion}</li>)}</ul>
+                </div>
+              ) : null}
               {assessmentSubmissionLoading ? (
                 <div className="p-3 border border-slate-200 text-xs font-mono text-slate-500">Loading consent-authorized assessment response…</div>
               ) : assessmentSubmission ? (
