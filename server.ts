@@ -23,6 +23,7 @@ const rateWindowMs = 60_000;
 const rateLimitMax = 20;
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 function rateLimit(req: express.Request, res: express.Response, next: express.NextFunction) { const key = `${req.ip}:${req.path}`; const now = Date.now(); const bucket = rateBuckets.get(key); if (!bucket || bucket.resetAt <= now) { rateBuckets.set(key, { count: 1, resetAt: now + rateWindowMs }); return next(); } bucket.count += 1; if (bucket.count > rateLimitMax) return res.status(429).json({ error: "Too many requests. Try again later." }); return next(); }
+interface VerifiedIdentity { uid: string; email?: string | null }
 const verifyFirebaseIdToken = createFirebaseIdTokenMiddleware();
 type AiMode = "fallback" | "gemini-free" | "ollama";
 const AI_MODE = (process.env.AI_MODE || "fallback") as AiMode;
