@@ -21,7 +21,7 @@ These are source-level findings, not proof of deployed IAM permissions or safe o
 
 The Express `verifyFirebaseIdToken` middleware calls Firebase Identity Toolkit `accounts:lookup` on every authenticated request. It does not cache identity results. Firebase validates the supplied ID token and returns `validSince` and `disabled`; the middleware rejects disabled accounts, missing or malformed metadata, and tokens whose `auth_time` is earlier than `validSince`.
 
-This is a REST-based revocation-boundary check, not Firebase Admin SDK `verifyIdToken(idToken, true)`. The helper tests cover pre-boundary and at/after-boundary tokens, disabled accounts, and malformed metadata. The exact-head Production Gate also passed its Firestore/Auth emulator authorization workflow. That workflow result is not evidence of a deployed workload identity or a complete end-to-end test of this Express middleware against a real non-production Firebase project.
+This is a REST-based revocation-boundary check, not Firebase Admin SDK `verifyIdToken(idToken, true)`. The helper tests cover pre-boundary and at/after-boundary tokens, disabled accounts, and malformed metadata. A historical Production Gate passed its Firestore/Auth emulator authorization workflow on the recorded prior head; this is not current-head validation. That workflow result is not evidence of a deployed workload identity or a complete end-to-end test of this Express middleware against a real non-production Firebase project.
 
 The middleware fails closed when Firebase cannot be reached. A Firebase lookup HTTP error is returned as an authentication failure; an unexpected thrown/network error returns service unavailable. No fallback bypass is present.
 
@@ -33,7 +33,7 @@ The rules emulator tests explicitly cover a stored-role-only administrator and a
 
 ## 4. Remaining automated and operational assurance
 
-The latest exact-head CI and Production Gate passed. Remaining work is not to rerun those same checks; it is to close assurance gaps:
+Historical CI and Production Gate results passed on the recorded prior head. They do not validate the current PR head. Remaining work includes completing source engineering before the deferred validation phase, then closing assurance gaps:
 
 - Add end-to-end Express middleware tests for valid, revoked, disabled, malformed, and unavailable Firebase Auth responses.
 - Test final Firestore consistency failure and retry/reconciliation behaviour for the role lifecycle.
@@ -46,7 +46,7 @@ Do not request or commit credentials. Do not test against production identities.
 
 ## 5. Current decision
 
-**IMPLEMENTED IN SOURCE / AUTOMATED GATES PASSED / NOT PRODUCTION VERIFIED.** NT-F02 remains partially verified; NT-F01 production IAM remains unverified. No production Firebase Auth users, claims, refresh tokens, Firestore documents, IAM bindings, or deployment settings were accessed or changed.
+**SOURCE IMPLEMENTATION IN PROGRESS / HISTORICAL AUTOMATED GATES ONLY / NOT PRODUCTION VERIFIED.** NT-F02 remains partially verified; NT-F01 production IAM remains unverified. No production Firebase Auth users, claims, refresh tokens, Firestore documents, IAM bindings, or deployment settings were accessed or changed.
 
 ## 6. Change log
 
@@ -67,3 +67,8 @@ New emulator and trusted-backend regression tests were added but have **not yet 
 - At predecessor head `0c341b3d53d5580055d4fe3c9e98af1a67c05a9b`, CI #959 passed, while Production Gate #1006 failed in two Firestore emulator list-query tests (22/24 passed). The failures arose because employer list queries constrained only by employerId did not also constrain studentId, which the consent rule needs to evaluate. The source rules were not relaxed.
 - Test-only correction at current head `241b1746ed6bfe944322a002b15d94e9cfeedd50` adds the studentId equality constraint to the affected candidate-profile and opportunity list queries. Exact-head CI and Production Gate #1007 are queued/running; no result is claimed here.
 - PR remains draft/open/unmerged; production remains HOLD. Independent human review and production assurance remain outstanding.
+
+
+## Engineering-first checkpoint — 21 Dec 2026
+
+Current PR source head: `579fadc8ba9469f65f6d074a154ab290a144fa66` (security/payment-integrity). Platform source work is being completed before test execution, per Founder direction. Recent implementation includes request-payload-bound replay protection for recruitment transitions and Career Passport evidence, consent-version binding for candidate projections, monotonic protection against stale Razorpay payment events, and safe-integer validation for accepted-offer compensation and success-fee calculations. Automated validation results from earlier commits remain historical only; current acceptance testing is deferred until the engineering phase is complete. Production HOLD remains in force; no production identity, Firestore, IAM, payment-provider, or deployment changes have been made.
