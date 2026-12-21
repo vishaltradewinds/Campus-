@@ -47,6 +47,7 @@ export const EmployerPortal: React.FC = () => {
     getInstitutionMatchesForRequirement,
     getStudentMatchesForRequirement,
     sendCallForTalent,
+    resolveCallCounter,
     advanceCandidateStage,
   } = useTalentNetwork();
 
@@ -170,6 +171,16 @@ export const EmployerPortal: React.FC = () => {
       setSelectedCandidateIds([]);
     } else {
       setSelectedCandidateIds(selectableIds);
+    }
+  };
+
+  const handleResolveCallCounter = async (callId: string, decision: 'accepted' | 'declined') => {
+    try {
+      await resolveCallCounter(callId, decision);
+      setCallSuccessMessage(decision === 'accepted' ? 'Institution counteroffer accepted. The agreed extension is now active.' : 'Institution counteroffer declined.');
+    } catch (error) {
+      console.error('Counteroffer resolution failed', error);
+      setCallSuccessMessage('Counteroffer could not be resolved. Refresh the call and try again.');
     }
   };
 
@@ -606,6 +617,12 @@ export const EmployerPortal: React.FC = () => {
                           </span>
                         ) : (
                           <span className="text-slate-500">-</span>
+                        )}
+                        {call.status === 'counter' && (
+                          <div className="mt-2 flex justify-end gap-2">
+                            <button type="button" onClick={() => void handleResolveCallCounter(call.id, 'accepted')} className="px-2 py-1 text-[10px] font-mono font-bold uppercase bg-indigo-600 text-white hover:bg-indigo-700">Accept counter</button>
+                            <button type="button" onClick={() => void handleResolveCallCounter(call.id, 'declined')} className="px-2 py-1 text-[10px] font-mono font-bold uppercase border border-slate-300 text-slate-600 hover:bg-slate-100">Decline</button>
+                          </div>
                         )}
                       </td>
                     </tr>
