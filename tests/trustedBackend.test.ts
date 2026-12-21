@@ -1276,3 +1276,36 @@ test('unverified employer cannot request candidate match insights', async () => 
   });
   await assert.rejects(() => backend.getAuthorizedMatchInsightContext({ actorUid: 'employer-pending', campaignId: 'campaign-pending', studentId: 'student-consented' }), /Verified employer authorization is required/);
 });
+
+
+test('ACTIVATE_STUDENTS never copies pre-consent candidate identity into the employer-readable campaign document', async () => {
+  const calls = installMock({
+    'users/institution-activate': { role: 'institution' },
+    'institutions/institution-activate': { empanelmentStatus: 'empanelled' },
+    'calls/call-activate': {
+      id: 'call-activate', campaignId: 'campaign-activate', institutionId: 'institution-activate',
+      employerId: 'employer-activate', employerName: 'Employer', institutionName: 'Institution',
+      role: 'Analyst', locations: ['Bhopal'], joiningWindow: '2027',
+    },
+    'campaigns/campaign-activate': {
+      id: 'campaign-activate', employerId: 'employer-activate',
+      requirement: { salaryMinLPA: 4 }, funnel: { studentsInvited: 0 },
+      candidateOpportunities: [{ studentId: 'legacy-student', studentName: 'Legacy Private Name' }],
+    },
+    'students/student-activate': { id: 'student-activate', name: 'New Private Candidate', institutionId: 'institution-activate' },
+  });
+  await backend.executeRecruitmentTransition({
+    actorUid: 'institution-activate', requestId: 'activate-privacy-001', action: 'ACTIVATE_STUDENTS',
+    payload: { callId: 'call-activate', studentIds: ['student-activate'] },
+  });
+  const commit = calls.find(call => call.url.includes(':commit'));
+  assert.ok(commit);
+  const body = JSON.parse(String(commit?.init?.body));
+  const campaignWrite = body.writes.find((write: any) => write.update?.name?.endsWith('/campaigns/campaign-activate'));
+  const opportunityWrite = body.writes.find((write: any) => write.update?.name?.includes('/opportunities/'));
+  assert.ok(campaignWrite);
+  assert.equal(campaignWrite.update.fields.candidateOpportunities, undefined);
+  assert.equal(campaignWrite.update.fields.funnel.mapValue.fields.studentsInvited.integerValue, '1');
+  assert.ok(opportunityWrite);
+  assert.equal(opportunityWrite.update.fields.studentName.stringValue, 'New Private Candidate', 'identity remains on the consent-gated opportunity record, not the employer-readable campaign document');
+});
