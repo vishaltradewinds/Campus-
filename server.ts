@@ -75,14 +75,14 @@ const requirementSchema = z.object({ role: z.string(), vacancies: z.number(), ed
 
 app.get("/api/health", (req, res) => res.json({ status: "ok", timestamp: new Date().toISOString() }));
 app.post("/api/commercial/razorpay/order", rateLimit, verifyFirebaseIdToken, async (req, res) => {
- const schema=z.object({requestId:z.string().regex(/^[A-Za-z0-9._:-]{8,128}$/),institutions:z.number().int().min(1).max(1000),vacancies:z.number().int().min(1).max(100000),campaignId:z.string().min(1).max(200),description:z.string().min(1).max(500)});
- const parsed=schema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:"requestId, institutions, vacancies, campaignId and description are required"});
+ const schema=z.object({requestId:z.string().regex(/^[A-Za-z0-9._:-]{8,128}$/),campaignId:z.string().min(1).max(200)});
+ const parsed=schema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:"requestId and campaignId are required"});
  const identity=res.locals.identity as VerifiedIdentity,keyId=process.env.RAZORPAY_KEY_ID,keySecret=process.env.RAZORPAY_KEY_SECRET;
  if(!keyId||!keySecret)return res.status(503).json({error:"Payment provider is not configured"});
- const quote=quoteHiringCampaign({institutions:parsed.data.institutions,vacancies:parsed.data.vacancies,currency:'INR'});
- const reservationInput={actorUid:identity.uid,firebaseIdToken:res.locals.firebaseIdToken as string,requestId:parsed.data.requestId,invoiceId:`inv-${crypto.randomUUID()}`,ownerUid:identity.uid,amountMinor:quote.totalMinor,currency:'INR',description:parsed.data.description,campaignId:parsed.data.campaignId};
  try{
-  await authorizeCommercialCampaign(identity.uid,parsed.data.campaignId,res.locals.firebaseIdToken as string);
+  const authorized=await authorizeCommercialCampaign(identity.uid,parsed.data.campaignId,res.locals.firebaseIdToken as string);
+  const quote=authorized.quote,description=authorized.description;
+  const reservationInput={actorUid:identity.uid,firebaseIdToken:res.locals.firebaseIdToken as string,requestId:parsed.data.requestId,invoiceId:`inv-${crypto.randomUUID()}`,ownerUid:identity.uid,amountMinor:quote.totalMinor,currency:'INR',description,campaignId:parsed.data.campaignId};
   const reservation=await reserveCommercialOrder(reservationInput);
   if(reservation.status==='created')return res.status(200).json({success:true,replayed:true,invoiceId:reservation.invoiceId,orderId:reservation.providerOrderId,keyId,amountMinor:quote.totalMinor,currency:'INR',quote});
   if(reservation.status==='in_progress')return res.status(409).json({error:"This payment request is already being processed; reconcile its existing order before retrying",requestId:parsed.data.requestId});
@@ -97,6 +97,7 @@ app.post("/api/commercial/razorpay/order", rateLimit, verifyFirebaseIdToken, asy
   const message=String(error);
   if(message.includes('not authorized')||message.includes('Only an employer'))return res.status(403).json({error:"Not authorized to purchase this campaign"});
   if(message.includes('not found'))return res.status(404).json({error:"Campaign was not found"});
+  if(message.includes('valid authoritative')||message.includes('authoritative campaign quote'))return res.status(422).json({error:"Campaign billing quantities or pricing are not valid; update the campaign through the authorized workflow"});
   if(message.includes('requestId was already used'))return res.status(409).json({error:"requestId is already bound to a different payment request"});
   if(message.includes('in progress')||message.includes('reservation'))return res.status(409).json({error:"Payment request requires reconciliation before retry"});
   console.error('Commercial order creation failed');
