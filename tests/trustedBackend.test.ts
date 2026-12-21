@@ -1094,6 +1094,33 @@ test('identity lifecycle rejects oversized custom claims without updating Auth',
   assert.equal(authUpdateCalls, 0);
 });
 
+test('identity lifecycle refuses completion when Firestore role changes during Auth synchronization', async () => {
+  const crypto = await import('node:crypto');
+  const requestId = crypto.createHash('sha256').update('admin-1:role-final-consistency').digest('hex');
+  const docs: Record<string, Doc> = {
+    'users/admin-2': { role: 'super_admin' },
+    'users/target-1': { role: 'institution', identityClaimsStatus: 'pending' },
+    [`adminIdentityLifecycleRequests/${requestId}`]: {
+      id: requestId, actorUid: 'admin-1', approverUid: 'admin-2', targetUid: 'target-1',
+      previousRole: 'student', targetRole: 'institution', status: 'claims_pending'
+    }
+  };
+  const calls = installMock(docs);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith('accounts:update')) {
+      docs['users/target-1'] = { ...docs['users/target-1'], role: 'student' };
+    }
+    return originalFetch(input, init);
+  };
+  await assert.rejects(
+    () => backend.approveUserRoleChange({ approverUid: 'admin-2', requestId }),
+    /Identity lifecycle state changed during Firebase Auth synchronization/
+  );
+  assert.equal(calls.some(call => call.url.endsWith('accounts:update')), true);
+  assert.equal(calls.some(call => call.url.includes(':commit') && String(call.init?.body).includes('"completed"')), false);
+});
+
 test('identity lifecycle keeps claims_pending after Auth update failure and allows an audited retry', async () => {
   const crypto = await import('node:crypto');
   const requestId = crypto.createHash('sha256').update('admin-1:role-retry-after-auth-failure').digest('hex');
