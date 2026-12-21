@@ -271,7 +271,7 @@ test('only empanelled institutions can read associated student and recruitment r
     await seed({ [`institutions/${uid}`]: { id: uid, empanelmentStatus: status } });
     const db = roleContext(uid, 'institution').firestore();
     for (const [collectionName, documentId] of paths) {
-      await assertFails(getDoc(doc(db, collectionName, documentId)), `${status} institution must not read ${collectionName}/${documentId}`);
+      await assertFails(getDoc(doc(db, collectionName, documentId)));
     }
   }
 
@@ -280,13 +280,13 @@ test('only empanelled institutions can read associated student and recruitment r
   });
   const missingDb = roleContext(uid, 'institution').firestore();
   for (const [collectionName, documentId] of paths) {
-    await assertFails(getDoc(doc(missingDb, collectionName, documentId)), `missing institution profile must not read ${collectionName}/${documentId}`);
+    await assertFails(getDoc(doc(missingDb, collectionName, documentId)));
   }
 
   await seed({ [`institutions/${uid}`]: { id: uid, empanelmentStatus: 'empanelled' } });
   const empanelledDb = roleContext(uid, 'institution').firestore();
   for (const [collectionName, documentId] of paths) {
-    await assertSucceeds(getDoc(doc(empanelledDb, collectionName, documentId)), `empanelled institution should read ${collectionName}/${documentId}`);
+    await assertSucceeds(getDoc(doc(empanelledDb, collectionName, documentId)));
   }
   await assertSucceeds(getDocs(query(collection(empanelledDb, 'students'), where('institutionId', '==', uid))));
   await assertSucceeds(getDocs(query(collection(empanelledDb, 'campaigns'), where('targetedInstitutionIds', 'array-contains', uid))));
