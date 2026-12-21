@@ -7,7 +7,7 @@ import { quoteHiringCampaign } from "./src/lib/commercial";
 import { razorpayWebhookDigest, verifyRazorpayWebhookSignature } from "./src/lib/paymentSecurity";
 import { z } from "zod";
 import { parseMatchInsightsJson } from "./src/lib/matchInsights";
-import { provisionCandidateProjection, getAuthorizedMatchInsightContext, executeRecruitmentTransition, executeTrustedProfileMutation, proposeUserRoleChange, approveUserRoleChange, submitCareerEvidence, reserveCommercialOrder, completeCommercialOrder, proposeCommercialOrderReconciliation, approveCommercialOrderReconciliation, authorizeCommercialReconciliationAdmin, authorizeCommercialCampaign, authorizeEmployerDemandParsing, recordRazorpayWebhook, type CommercialOrderProviderEvidence, type RecruitmentTransitionAction, type TrustedProfileMutationAction } from "./server/trustedBackend";
+import { provisionCandidateProjection, getAuthorizedMatchInsightContext, getAuthorizedAssessmentSubmission, executeRecruitmentTransition, executeTrustedProfileMutation, proposeUserRoleChange, approveUserRoleChange, submitCareerEvidence, reserveCommercialOrder, completeCommercialOrder, proposeCommercialOrderReconciliation, approveCommercialOrderReconciliation, authorizeCommercialReconciliationAdmin, authorizeCommercialCampaign, authorizeEmployerDemandParsing, recordRazorpayWebhook, type CommercialOrderProviderEvidence, type RecruitmentTransitionAction, type TrustedProfileMutationAction } from "./server/trustedBackend";
 import { applyBaselineSecurityHeaders } from "./server/securityHeaders";
 import { safeErrorCode } from "./src/lib/safeError";
 import { createFirebaseIdTokenMiddleware } from "./server/authMiddleware";
@@ -172,6 +172,21 @@ app.post("/api/career-evidence", rateLimit, verifyFirebaseIdToken, async (req, r
   if(message.includes("Invalid")||message.includes("required"))return res.status(409).json({error:message});
   console.error("Career evidence submission failed", safeErrorCode(error)); return res.status(500).json({error:"Career Passport evidence could not be submitted"});
 } });
+app.get("/api/recruitment/assessment-submissions/:opportunityId", rateLimit, verifyFirebaseIdToken, async (req, res) => {
+ const opportunityId=String(req.params.opportunityId||'');
+ if(!opportunityId||opportunityId.length>200)return res.status(400).json({error:"A valid opportunity identifier is required"});
+ const identity=res.locals.identity as VerifiedIdentity;
+ try{
+  const submission=await getAuthorizedAssessmentSubmission({actorUid:identity.uid,opportunityId});
+  return res.status(200).json({success:true,submission});
+ }catch(error){
+  const message=String(error);
+  if(message.includes('not authorized')||message.includes('consent is required')||message.includes('Only an employer'))return res.status(403).json({error:"Not authorized to view this assessment"});
+  if(message.includes('not found')||message.includes('not reviewable'))return res.status(404).json({error:"Assessment submission was not found"});
+  console.error("Assessment submission retrieval failed",safeErrorCode(error));
+  return res.status(500).json({error:"Assessment submission could not be retrieved"});
+ }
+});
 app.post("/api/recruitment/transitions", rateLimit, verifyFirebaseIdToken, async (req, res) => { const schema = z.object({ action: z.enum(['CREATE_REQUIREMENT_CAMPAIGN','SEND_CALLS','RESPOND_CALL','RESOLVE_CALL_COUNTER','REVIEW_ASSESSMENT','ACTIVATE_STUDENTS','SUBMIT_CONSENT','UPDATE_CONSENT_SCOPE','GLOBAL_CONSENT','ADVANCE_CANDIDATE_STAGE']), requestId: z.string().regex(/^[A-Za-z0-9._:-]{8,128}$/), payload: z.record(z.string(), z.any()) }); const parsed = schema.safeParse(req.body); if (!parsed.success) return res.status(400).json({ error: "action, requestId and payload are required" }); const identity = res.locals.identity as VerifiedIdentity; try { const result = await executeRecruitmentTransition({ actorUid: identity.uid, firebaseIdToken: res.locals.firebaseIdToken as string, action: parsed.data.action as RecruitmentTransitionAction, requestId: parsed.data.requestId, payload: parsed.data.payload }); return res.status(result.replayed ? 200 : 201).json({ success: true, ...result }); } catch (error) { const message = String(error); if (message.includes("not authorized") || message.includes("not authorized") || message.includes("not authorized") || message.includes("Role ") || message.includes("consent")) return res.status(403).json({ error: message }); if (message.includes("was not found") || message.includes("does not exist")) return res.status(404).json({ error: message }); if (message.includes("already") || message.includes("Invalid") || message.includes("required")) return res.status(409).json({ error: message }); console.error("Recruitment transition failed", safeErrorCode(error)); return res.status(500).json({ error: "Recruitment transition could not be completed" }); } });
 
 app.post("/api/admin/identity/role-change/propose", rateLimit, verifyFirebaseIdToken, async (req,res)=>{
