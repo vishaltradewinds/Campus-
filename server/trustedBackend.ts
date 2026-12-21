@@ -580,7 +580,11 @@ const scoreAssessmentResponse=(response:string)=>{const text=response.trim();if(
 
 export async function executeRecruitmentTransition(input:RecruitmentTransitionRequest & {firebaseIdToken?:string}):Promise<RecruitmentTransitionResult>{
  return firebaseIdTokenContext.run(input.firebaseIdToken || '', async()=>{ if(!RE.test(input.requestId))throw new Error('Invalid requestId'); const t=await begin(); try{
-  const aid=auditId(input),an=nameOf('auditEvents',aid),existing=await readTx(an,t); if(existing){await rollback(t);return {replayed:true,auditEventId:aid,ids:[]};}
+  const aid=auditId(input),an=nameOf('auditEvents',aid),requestFingerprint=hash(stableJson({action:input.action,payload:input.payload||{}})),existing=await readTx(an,t);
+  if(existing){
+   if(existing.actorUid!==input.actorUid||existing.action!==input.action||existing.requestFingerprint!==requestFingerprint){await rollback(t);throw new Error('requestId was already used for a different recruitment transition or its original payload cannot be verified');}
+   await rollback(t);return {replayed:true,auditEventId:aid,ids:Array.isArray(existing.ids)?existing.ids:[]};
+  }
   const actor=await readTx(nameOf('users',input.actorUid),t); if(!actor)throw new Error('Actor record was not found'); const p=input.payload||{},now=new Date().toISOString(); const writes:any[]=[],ids:string[]=[];
   const read=async(c:string,id:string)=>readTx(nameOf(c,id),t); const must=async(c:string,id:string)=>{const v=await read(c,id);if(!v)throw new Error(`${c}/${id} was not found`);return v;};
    const requireEmployer=async()=>{const e=await read('employers',input.actorUid);if(!e||e.verificationStatus!=='verified')throw new Error('Verified employer authorization is required');return e;};
@@ -653,6 +657,6 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
 }
    default:throw new Error('Unsupported recruitment transition');
   }
-  writes.push({name:an,data:{eventId:aid,requestId:input.requestId,actorUid:input.actorUid,actorRole:actor.role,action:input.action,ids,timestamp:now,immutable:true}});await commit(t,writes);return {replayed:false,auditEventId:aid,ids};
+  writes.push({name:an,data:{eventId:aid,requestId:input.requestId,requestFingerprint,actorUid:input.actorUid,actorRole:actor.role,action:input.action,ids,timestamp:now,immutable:true}});await commit(t,writes);return {replayed:false,auditEventId:aid,ids};
  }catch(e){await rollback(t);throw e;}});
 }
