@@ -1384,3 +1384,21 @@ test('employer recruitment transitions fail closed without current campaign cons
     payload: { opportunityId: 'opportunity-consent-gate', nextStage: 'shortlisted' },
   }));
 });
+
+
+test('SUBMIT_CONSENT rejects an opportunity whose employer does not match its campaign', async () => {
+  const calls = installMock({
+    'users/student-consent-mismatch': { role: 'student' },
+    'students/student-consent-mismatch': { id: 'student-consent-mismatch' },
+    'opportunities/opportunity-consent-mismatch': {
+      id: 'opportunity-consent-mismatch', studentId: 'student-consent-mismatch',
+      employerId: 'employer-one', campaignId: 'campaign-consent-mismatch', stage: 'invited',
+    },
+    'campaigns/campaign-consent-mismatch': { id: 'campaign-consent-mismatch', employerId: 'employer-two', funnel: {} },
+  });
+  await assert.rejects(() => backend.executeRecruitmentTransition({
+    actorUid: 'student-consent-mismatch', requestId: 'consent-mismatch-001', action: 'SUBMIT_CONSENT',
+    payload: { opportunityId: 'opportunity-consent-mismatch', consented: true },
+  }), /Opportunity employer does not match its campaign/);
+  assert.equal(calls.some(call => call.url.includes(':commit')), false);
+});
