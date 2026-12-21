@@ -110,3 +110,22 @@ Existing campaign documents that contain `candidateOpportunities` are intentiona
 - At predecessor head `0c341b3d53d5580055d4fe3c9e98af1a67c05a9b`, CI #959 passed, while Production Gate #1006 failed in two Firestore emulator list-query tests (22/24 passed). The failures arose because employer list queries constrained only by employerId did not also constrain studentId, which the consent rule needs to evaluate. The source rules were not relaxed.
 - Test-only correction at current head `241b1746ed6bfe944322a002b15d94e9cfeedd50` adds the studentId equality constraint to the affected candidate-profile and opportunity list queries. Exact-head CI and Production Gate #1007 are queued/running; no result is claimed here.
 - PR remains draft/open/unmerged; production remains HOLD. Independent human review and production assurance remain outstanding.
+
+
+## Engineering-first checkpoint — 21 Dec 2026
+
+Current PR source head: `637f6e8fffeccf55cc22ab10849b7f53ef57a31d`.
+
+Additional source engineering completed after the prior validation checkpoint:
+
+- Recruitment transition idempotency now stores and checks an actor/action/payload fingerprint. Reusing a request ID for a changed payload or unverifiable historical event fails closed.
+- Career Passport evidence submission replay checks the original student, claim, source, URI, and expiry attributes; conflicting evidence-ID or request-ID reuse fails closed.
+- Candidate projection replay binds to the current consent scope. Firestore candidate-profile reads additionally require the projection's `consentUpdatedAt` to equal the student's current campaign-consent version. Revocation, scope changes, and subsequent re-consent therefore invalidate stale materialized profile fields until a fresh projection is provisioned.
+- Razorpay webhook invoice transitions no longer allow a late failure event to downgrade a paid invoice or a late capture event to erase a recorded refund.
+- Accepted-offer LPA conversion and success-fee paise calculations reject values outside JavaScript safe-integer precision.
+
+**Validation sequencing:** automated and manual test execution is intentionally deferred until the platform engineering scope is complete, per Founder direction. GitHub may automatically enqueue PR workflows on pushed commits; no such workflow result is being used as acceptance evidence in this engineering phase. Earlier CI/gate results belong only to their recorded historical commits.
+
+**Not yet closed:** pending-employer read policy for `/requirements` and `/calls`; full privileged-route and workload-identity inventory; realistic assessment evaluation design (current deterministic score is heuristic, not a validated assessment model); external Firebase/IAM/Razorpay evidence; independent human security review; production operational procedures.
+
+PR remains draft/open/unmerged. Production remains HOLD. No production data, IAM, payment configuration, or deployment was changed.
