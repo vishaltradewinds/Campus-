@@ -80,14 +80,15 @@ export const EmployerPortal: React.FC = () => {
     role: string;
   } | null>(null);
   const [scorecardRatings, setScorecardRatings] = useState({
-    technicalRigor: 4,
-    problemSolving: 4,
-    communication: 4,
-    cultureAlignment: 5,
-    recommendation: 'hire' as 'strong_hire' | 'hire' | 'borderline' | 'no_hire',
+    technicalRigor: 0,
+    problemSolving: 0,
+    communication: 0,
+    cultureAlignment: 0,
+    recommendation: '' as '' | 'strong_hire' | 'hire' | 'borderline' | 'no_hire',
     notes: '',
   });
   const [scorecardSuccessToast, setScorecardSuccessToast] = useState<string | null>(null);
+  const [scorecardError, setScorecardError] = useState<string | null>(null);
   const [assessmentReviewCandidate, setAssessmentReviewCandidate] = useState<{ opportunity: any; studentName: string; institutionName: string; role: string } | null>(null);
   const [assessmentReviewScore, setAssessmentReviewScore] = useState(70);
   const [assessmentReviewDecision, setAssessmentReviewDecision] = useState<'' | 'pass' | 'fail'>('');
@@ -265,18 +266,24 @@ export const EmployerPortal: React.FC = () => {
     role: string;
   }) => {
     setActiveScorecardCandidate(candidate);
+    setScorecardError(null);
     setScorecardRatings({
-      technicalRigor: 4,
-      problemSolving: 4,
-      communication: 4,
-      cultureAlignment: 5,
-      recommendation: 'hire',
+      technicalRigor: 0,
+      problemSolving: 0,
+      communication: 0,
+      cultureAlignment: 0,
+      recommendation: '',
       notes: '',
     });
   };
 
   const handleSubmitScorecard = async () => {
     if (!activeScorecardCandidate) return;
+    if ([scorecardRatings.technicalRigor, scorecardRatings.problemSolving, scorecardRatings.communication, scorecardRatings.cultureAlignment].some(value => value < 1) || !scorecardRatings.recommendation || scorecardRatings.notes.trim().length < 10) {
+      setScorecardError('Complete all four ratings, choose a hiring recommendation, and provide at least 10 characters of evidence-based notes.');
+      return;
+    }
+    setScorecardError(null);
     const opp = activeScorecardCandidate.opportunity;
     const overallRating = Math.round(
       (scorecardRatings.technicalRigor +
@@ -1630,6 +1637,7 @@ export const EmployerPortal: React.FC = () => {
                 </div>
               </div>
 
+              {scorecardError && <div role="alert" className="p-2 border border-red-300 bg-red-50 text-red-700 text-xs">{scorecardError}</div>}
               {/* Interviewer Notes */}
               <div>
                 <label className="font-bold text-slate-900 uppercase block mb-1">Qualitative Notes & Feedback:</label>
