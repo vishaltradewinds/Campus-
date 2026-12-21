@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment, type RulesTestContext } from '@firebase/rules-unit-testing';
-import { doc, getDocs, getDoc, collection, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { doc, getDocs, getDoc, collection, query, setDoc, updateDoc, deleteDoc, where } from 'firebase/firestore';
 
 const projectId = 'nexustalent-rules-test';
 let testEnv: RulesTestEnvironment;
@@ -288,6 +288,8 @@ test('only empanelled institutions can read associated student and recruitment r
   for (const [collectionName, documentId] of paths) {
     await assertSucceeds(getDoc(doc(empanelledDb, collectionName, documentId)), `empanelled institution should read ${collectionName}/${documentId}`);
   }
+  await assertSucceeds(getDocs(query(collection(empanelledDb, 'students'), where('institutionId', '==', uid))));
+  await assertSucceeds(getDocs(query(collection(empanelledDb, 'campaigns'), where('targetedInstitutionIds', 'array-contains', uid))));
 });
 
 test('institution student verification writes require current empanelment and remain field-limited', async () => {
@@ -329,10 +331,15 @@ test('candidate profile reads require a verified employer and current campaign c
   await testEnv.withSecurityRulesDisabled(async context => {
     await deleteDoc(doc(context.firestore(), 'employers', uid));
   });
-  await assertFails(getDoc(doc(roleContext(uid, 'employer').firestore(), 'candidateProfiles', 'profile-boundary')));
+  const pendingDb = roleContext(uid, 'employer').firestore();
+  await assertFails(getDoc(doc(pendingDb, 'candidateProfiles', 'profile-boundary')));
+  await assertFails(getDocs(query(collection(pendingDb, 'candidateProfiles'), where('employerId', '==', uid))));
 
   await seed({ [`employers/${uid}`]: { id: uid, verificationStatus: 'verified' } });
-  await assertSucceeds(getDoc(doc(roleContext(uid, 'employer').firestore(), 'candidateProfiles', 'profile-boundary')));
+  const verifiedDb = roleContext(uid, 'employer').firestore();
+  await assertSucceeds(getDoc(doc(verifiedDb, 'candidateProfiles', 'profile-boundary')));
+  const visible = await assertSucceeds(getDocs(query(collection(verifiedDb, 'candidateProfiles'), where('employerId', '==', uid))));
+  assert.equal(visible.size, 1);
 });
 
 test('employer opportunity reads are blocked until the student explicitly consents', async () => {
