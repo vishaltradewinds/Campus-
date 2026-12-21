@@ -120,6 +120,9 @@ Current PR source head: `637f6e8fffeccf55cc22ab10849b7f53ef57a31d`.
 Additional source engineering completed after the prior validation checkpoint:
 
 - Server-owned writes now use workload identity after verified HTTP caller identity and independent server-side authorization; caller tokens are not used for domain/audit ledger writes.
+- Recruitment campaign creation now validates bounded domain fields and reconstructs canonical employer-owned campaign and requirement records rather than persisting arbitrary client objects.
+- Employer calls are rebuilt from the authoritative campaign and empanelled institution records; institutions must accept a call before activating students. Call quantities, notes, batch sizes, and identifiers are bounded/validated.
+- Employer demand publication now awaits the authoritative backend commit before reporting success in the UI.
 - Recruitment transition idempotency now stores and checks an actor/action/payload fingerprint. Reusing a request ID for a changed payload or unverifiable historical event fails closed.
 - Career Passport evidence submission replay checks the original student, claim, source, URI, and expiry attributes; conflicting evidence-ID or request-ID reuse fails closed.
 - Candidate projection replay binds to the current consent scope. Firestore candidate-profile reads additionally require the projection's `consentUpdatedAt` to equal the student's current campaign-consent version. Revocation, scope changes, and subsequent re-consent therefore invalidate stale materialized profile fields until a fresh projection is provisioned.
