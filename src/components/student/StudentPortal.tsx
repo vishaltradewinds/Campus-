@@ -174,7 +174,6 @@ export const StudentPortal: React.FC = () => {
   const [selectedAssessmentOpp, setSelectedAssessmentOpp] = useState<StudentConsentOpportunity | null>(null);
   const [candidateWork, setCandidateWork] = useState<string>('');
   const [isSubmittingAssessment, setIsSubmittingAssessment] = useState(false);
-  const [isRunningDiagnostic, setIsRunningDiagnostic] = useState(false);
   const [diagnosticResult, setDiagnosticResult] = useState<string | null>(null);
   const [assessmentDoneMsg, setAssessmentDoneMsg] = useState<string | null>(null);
   const [assessmentErrorMsg, setAssessmentErrorMsg] = useState<string | null>(null);
@@ -205,11 +204,7 @@ export const StudentPortal: React.FC = () => {
   };
 
   const handleRunDiagnostic = () => {
-    setIsRunningDiagnostic(true);
-    setTimeout(() => {
-      setIsRunningDiagnostic(false);
-      setDiagnosticResult('Diagnostic rubric prepared. Submit the assessment for authorized scoring; no verification is implied by this preview.');
-    }, 800);
+    setDiagnosticResult('Use the listed assessment criteria to review your own work before submission. This workspace does not automatically verify or score your response.');
   };
 
   const handleCompleteAssessment = async () => {
@@ -846,7 +841,7 @@ export const StudentPortal: React.FC = () => {
                     {selectedAssessmentTemplate.discipline}
                   </span>
                   <span className="text-[10px] font-mono bg-slate-100 px-2 py-0.5 border border-slate-300 text-slate-900">
-                    ⏱ {selectedAssessmentTemplate.timeLimit}
+                    Suggested duration: {selectedAssessmentTemplate.timeLimit} (not enforced)
                   </span>
                 </div>
 
@@ -912,10 +907,9 @@ export const StudentPortal: React.FC = () => {
                 <div className="bg-white p-4 border-t border-slate-300 flex flex-col sm:flex-row items-center justify-between gap-3 font-mono">
                   <button
                     onClick={handleRunDiagnostic}
-                    disabled={isRunningDiagnostic}
                     className="w-full sm:w-auto px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300 font-mono text-xs uppercase cursor-pointer"
                   >
-                    {isRunningDiagnostic ? 'Verifying Rubrics...' : 'Verify Solution Accuracy'}
+                    Show Review Guidance
                   </button>
 
                   <button
