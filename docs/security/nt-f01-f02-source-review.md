@@ -123,6 +123,9 @@ Additional source engineering completed after the prior validation checkpoint:
 - Recruitment campaign creation now validates bounded domain fields and reconstructs canonical employer-owned campaign and requirement records rather than persisting arbitrary client objects.
 - Employer calls are rebuilt from the authoritative campaign and empanelled institution records; institutions must accept a call before activating students. Call quantities, notes, batch sizes, and identifiers are bounded/validated.
 - Employer demand publication now awaits the authoritative backend commit before reporting success in the UI.
+- Institution response, student activation, and availability publication now await backend completion before showing success; failures remain visible rather than being reported as completed.
+- Institution call statuses now align with the domain (`accepted`, `partial`, `counter`, `declined`); employer counter resolution is an explicit audited transition, and only accepted/partial calls can activate students.
+- Assessment submissions are stored as server-owned response records, retrievable only through an authenticated employer endpoint after current-consent and tenant checks. Browser Firestore access is explicitly denied. Automated heuristic scoring was removed; the employer enters a human score, pass/fail decision, and review notes. Shortlisting is blocked until a passing human review exists.
 - Recruitment transition idempotency now stores and checks an actor/action/payload fingerprint. Reusing a request ID for a changed payload or unverifiable historical event fails closed.
 - Career Passport evidence submission replay checks the original student, claim, source, URI, and expiry attributes; conflicting evidence-ID or request-ID reuse fails closed.
 - Candidate projection replay binds to the current consent scope. Firestore candidate-profile reads additionally require the projection's `consentUpdatedAt` to equal the student's current campaign-consent version. Revocation, scope changes, and subsequent re-consent therefore invalidate stale materialized profile fields until a fresh projection is provisioned.
@@ -134,3 +137,13 @@ Additional source engineering completed after the prior validation checkpoint:
 **Not yet closed:** pending-employer read policy for `/requirements` and `/calls`; full privileged-route and workload-identity inventory; realistic assessment evaluation design (current deterministic score is heuristic, not a validated assessment model); external Firebase/IAM/Razorpay evidence; independent human security review; production operational procedures.
 
 PR remains draft/open/unmerged. Production remains HOLD. No production data, IAM, payment configuration, or deployment was changed.
+
+
+## Assessment and workflow engineering details — 21 Dec 2026
+
+- Student assessment submissions require candidate-authored response text (bounded to 80–20,000 characters) and a valid assessment-template identifier. The raw response is stored in the server-owned `assessmentSubmissions` collection; the opportunity stores only the response hash and submission metadata.
+- The authenticated assessment retrieval endpoint re-checks employer verification, opportunity/campaign ownership, student consent, and response hash before returning the submission. Firestore Rules explicitly deny direct client access to assessment submissions.
+- Employer review records a human-entered integer score, pass/fail decision, review notes, reviewer UID, and timestamp in the same transaction as the submission status. A passing review is required before shortlisting.
+- The student assessment UI no longer pre-fills a sample answer, claims proctoring, claims automatic accuracy verification, or reports success before the backend accepts the submission. The displayed duration is advisory, not an enforced timer.
+
+Current PR source head: `6b24cd17fcde9becc4061cd98d79b1858ba30314`. Validation remains deferred until platform engineering is complete, per Founder direction. Prior CI and Production Gate results remain historical only. PR remains draft/open/unmerged; Production HOLD.
