@@ -100,7 +100,7 @@ export async function executeTrustedProfileMutation(input:TrustedProfileMutation
     case 'ADD_VERIFIED_SKILL':{
      admin(); const id=String(p.studentId||''); const s=await must('students',id),skill=p.skill||{}; if(!skill.name||!['technical','domain','communication','tools'].includes(skill.category)||!Number.isFinite(Number(skill.score)))throw new Error('Invalid verified skill');
      const score=Math.max(0,Math.min(100,Number(skill.score))),existingSkills=Array.isArray(s.skills)?s.skills.filter((x:any)=>String(x.name).toLowerCase()!==String(skill.name).toLowerCase()):[];
-     const verified={name:String(skill.name),category:skill.category,score,percentile:Math.min(99,Math.round(score*1.05)),badge:['Gold','Silver','Bronze','Verified'].includes(skill.badge)?skill.badge:'Verified',verifiedAt:now.slice(0,10),verifiedBy:input.actorUid};
+     const verified={name:String(skill.name),category:skill.category,score,badge:['Gold','Silver','Bronze','Verified'].includes(skill.badge)?skill.badge:'Verified',verifiedAt:now.slice(0,10),verifiedBy:input.actorUid};
      writes.push({name:nameOf('students',id),data:{...s,skills:[verified,...existingSkills]}}); ids.push(id); break;
     }
     case 'UPDATE_EMPLOYER_VERIFICATION':{
