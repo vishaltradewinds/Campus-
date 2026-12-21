@@ -812,11 +812,12 @@ test('concurrent duplicate Razorpay refund deliveries allow one commit and surfa
     'invoices/inv-refund-concurrent': { id: 'inv-refund-concurrent', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: orderId, amountMinor: 450000, currency: 'INR', status: 'paid', refundedAmountMinor: 0 },
   };
   let commitCount = 0;
+  let transactionSequence = 0;
   let releaseFirstCommit!: () => void;
   const secondCommitReached = new Promise<void>(resolve => { releaseFirstCommit = resolve; });
   (globalThis as any).fetch = async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
-    if (url.endsWith(':beginTransaction')) return new Response(JSON.stringify({ transaction: `concurrent-tx-${Math.random()}` }), { status: 200 });
+    if (url.endsWith(':beginTransaction')) return new Response(JSON.stringify({ transaction: `concurrent-tx-${++transactionSequence}` }), { status: 200 });
     if (url.includes(':commit')) {
       commitCount += 1;
       if (commitCount === 1) {
