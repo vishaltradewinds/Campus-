@@ -523,15 +523,15 @@ export const EmployerPortal: React.FC = () => {
               </div>
 
               <div className="bg-white p-3 border border-slate-200 text-center">
-                <span className="text-[9px] font-mono uppercase text-slate-500 block">Tests Taken</span>
+                <span className="text-[9px] font-mono uppercase text-slate-500 block">Assessments Submitted</span>
                 <span className="text-lg font-mono font-black text-slate-900">{funnel.assessmentsCompleted.toLocaleString()}</span>
-                <span className="text-[9px] font-mono text-slate-500 block mt-0.5">Coding Tests</span>
+                <span className="text-[9px] font-mono text-slate-500 block mt-0.5">Submitted for review</span>
               </div>
 
               <div className="bg-white p-3 border border-slate-200 text-center">
                 <span className="text-[9px] font-mono uppercase text-slate-500 block">Shortlisted</span>
                 <span className="text-lg font-mono font-black text-slate-900">{funnel.shortlisted.toLocaleString()}</span>
-                <span className="text-[9px] font-mono text-indigo-600 block mt-0.5">Top Scorers</span>
+                <span className="text-[9px] font-mono text-indigo-600 block mt-0.5">Employer reviewed</span>
               </div>
 
               <div className="bg-white p-3 border border-slate-200 text-center">
