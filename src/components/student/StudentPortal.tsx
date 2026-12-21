@@ -172,7 +172,7 @@ export const StudentPortal: React.FC = () => {
 
   const [selectedAssessmentTemplate, setSelectedAssessmentTemplate] = useState<DomainAssessmentTemplate>(getInitialDomainAssessment);
   const [selectedAssessmentOpp, setSelectedAssessmentOpp] = useState<StudentConsentOpportunity | null>(null);
-  const [candidateWork, setCandidateWork] = useState<string>(getInitialDomainAssessment().defaultAnswer);
+  const [candidateWork, setCandidateWork] = useState<string>('');
   const [isSubmittingAssessment, setIsSubmittingAssessment] = useState(false);
   const [isRunningDiagnostic, setIsRunningDiagnostic] = useState(false);
   const [diagnosticResult, setDiagnosticResult] = useState<string | null>(null);
@@ -182,7 +182,7 @@ export const StudentPortal: React.FC = () => {
   // Switch domain template
   const handleSelectTemplate = (tmpl: DomainAssessmentTemplate) => {
     setSelectedAssessmentTemplate(tmpl);
-    setCandidateWork(tmpl.defaultAnswer);
+    setCandidateWork('');
     setDiagnosticResult(null);
   };
 
@@ -217,6 +217,11 @@ export const StudentPortal: React.FC = () => {
     setIsSubmittingAssessment(true);
     setAssessmentErrorMsg(null);
     setAssessmentDoneMsg(null);
+    if (candidateWork.trim().length < 80) {
+      setAssessmentErrorMsg('Write your own assessment response (at least 80 characters) before submitting.');
+      setIsSubmittingAssessment(false);
+      return;
+    }
     try {
       const oppToUpdate = selectedAssessmentOpp || myOpportunities.find((o) => o.stage === 'consented' || o.stage === 'assessment_pending') || myOpportunities[0];
       if (!oppToUpdate) throw new Error('No active consented opportunity is available for this assessment');
