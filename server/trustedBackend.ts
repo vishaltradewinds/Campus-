@@ -524,6 +524,24 @@ export async function recordRazorpayWebhook(input:{eventId:string;eventType:stri
   }catch(e){await rollback(t);throw e;}
  }
 
+export async function getAuthorizedAssessmentSubmission(input:{actorUid:string;opportunityId:string}):Promise<{templateId:string;responseText:string;submittedAt:string;responseHash:string}>{
+ return firebaseIdTokenContext.run('',async()=>{
+  const t=await begin();
+  try{
+   const actor=await readTx(nameOf('users',input.actorUid),t),o=await readTx(nameOf('opportunities',input.opportunityId),t);
+   if(!actor||actor.role!=='employer')throw new Error('Only an employer can review candidate assessments');
+   await requireVerifiedEmployer(input.actorUid,t);
+   if(!o||o.employerId!==input.actorUid||o.stage!=='assessment_completed')throw new Error('Assessment opportunity was not found or is not reviewable');
+   const student=await readTx(nameOf('students',o.studentId),t),consent=student?.campaignConsents?.[o.campaignId];
+   if(!student||!o.consentedAt||!consent||consent.status!=='approved'||consent.employerId!==o.employerId)throw new Error('Current explicit candidate consent is required to view this assessment');
+   const submission=await readTx(nameOf('assessmentSubmissions',hash(`assessment:${o.id}`)),t);
+   if(!submission||submission.opportunityId!==o.id||submission.responseHash!==o.assessmentEvidenceHash)throw new Error('Authoritative assessment submission was not found');
+   await rollback(t);
+   return {templateId:String(submission.templateId),responseText:String(submission.responseText),submittedAt:String(submission.submittedAt),responseHash:String(submission.responseHash)};
+  }catch(error){await rollback(t);throw error;}
+ });
+}
+
 export async function getAuthorizedMatchInsightContext(input:{actorUid:string;campaignId:string;studentId:string}):Promise<{requirement:Record<string,any>;profile:Record<string,any>}>{
    const t=await begin();
   try{
@@ -724,10 +742,13 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     if(o.stage!=='assessment_completed'||!o.assessmentEvidenceHash)throw new Error('A submitted assessment is required before review');
     const student=await must('students',o.studentId),consent=student.campaignConsents?.[o.campaignId];
     if(!o.consentedAt||!consent||consent.status!=='approved'||consent.employerId!==o.employerId)throw new Error('Current explicit candidate consent is required for assessment review');
+    const submissionId=hash(`assessment:${o.id}`),submissionPath=nameOf('assessmentSubmissions',submissionId),submission=await readTx(submissionPath,t);
+    if(!submission||submission.opportunityId!==o.id||submission.responseHash!==o.assessmentEvidenceHash||submission.status!=='pending_human_review')throw new Error('The authoritative assessment submission is missing, stale, or already reviewed');
     const score=Number(p.score),decision=String(p.decision||''),notes=String(p.notes||'').trim();
     if(!Number.isInteger(score)||score<0||score>100||!['pass','fail'].includes(decision)||notes.length<10||notes.length>2000)throw new Error('Assessment review requires a 0–100 score, pass/fail decision, and meaningful review notes');
     writes.push({name:nameOf('opportunities',o.id),data:{...o,assessmentScore:score,assessmentStatus:'reviewed',assessmentReviewDecision:decision,assessmentReviewNotes:notes,assessmentReviewedAt:now,assessmentReviewedBy:input.actorUid}});
-    ids.push(o.id);break;
+    writes.push({name:submissionPath,data:{...submission,status:'reviewed',score,decision,reviewNotes:notes,reviewedAt:now,reviewedBy:input.actorUid}});
+    ids.push(o.id,submissionId);break;
    }
    case 'ADVANCE_CANDIDATE_STAGE':{
  const o=await must('opportunities',p.opportunityId);
@@ -768,6 +789,12 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
  const updated={...o,stage:next,assessmentScore:next==='assessment_completed'?null:o.assessmentScore,assessmentStatus:next==='assessment_completed'?'pending_human_review':o.assessmentStatus,assessmentEvidenceHash:next==='assessment_completed'?hash(assessmentResponse):o.assessmentEvidenceHash,assessmentTemplateId:next==='assessment_completed'?assessmentTemplateId:o.assessmentTemplateId,assessmentSubmittedAt:next==='assessment_completed'?now:o.assessmentSubmittedAt,interviewFeedback:p.meta?.interviewFeedback??o.interviewFeedback,offerLetterUrl:p.meta?.offer?.offerLetterUrl?String(p.meta.offer.offerLetterUrl):o.offerLetterUrl,offerRecordId:offerRecordId||o.offerRecordId,stageUpdatedAt:now,funnelCountedStages:{...(o.funnelCountedStages||{}),...(old!==next&&counted[next]?{[next]:true}:{})}};
  writes.push({name:nameOf('opportunities',o.id),data:updated},{name:nameOf('campaigns',c.id),data:{...c,funnel:f}});
  if(offerRecord)writes.push({name:nameOf('offers',offerRecord.id),data:offerRecord});
+ if(next==='assessment_completed'){
+   const submissionId=hash(`assessment:${o.id}`),submissionPath=nameOf('assessmentSubmissions',submissionId);
+   if(await read('assessmentSubmissions',submissionId))throw new Error('An assessment submission already exists for this opportunity');
+   writes.push({name:submissionPath,data:{id:submissionId,opportunityId:o.id,studentId:o.studentId,employerId:o.employerId,campaignId:o.campaignId,templateId:assessmentTemplateId,responseText:assessmentResponse,responseHash:hash(assessmentResponse),submittedAt:now,status:'pending_human_review'}});
+ }
+
  if(acceptedOffer)writes.push({name:nameOf('offers',acceptedOffer.id),data:{...acceptedOffer,status:'accepted',acceptedAt:now,acceptedBy:input.actorUid}});
  if(next==='joined'){
    const s=await must('students',o.studentId);
