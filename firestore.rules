@@ -54,7 +54,7 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /offers/{offerId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (hasRole('student') && resource.data.studentId == request.auth.uid) || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid);
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid) || (hasRole('student') && resource.data.studentId == request.auth.uid) || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid);
       allow create, update, delete: if false;
     }
     match /candidateProfiles/{profileId} {
