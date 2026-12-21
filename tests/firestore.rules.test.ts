@@ -254,7 +254,14 @@ test('only empanelled institutions can read associated student and recruitment r
   const uid = 'institution-read-boundary';
   await seed({
     'students/student-owned-by-institution': { id: 'student-owned-by-institution', institutionId: uid },
-    'offers/offer-owned-by-institution': { id: 'offer-owned-by-institution', institutionId: uid },
+    'students/student-offer-owned-by-institution': {
+      id: 'student-offer-owned-by-institution',
+      campaignConsents: { 'campaign-offer-institution': { status: 'approved', employerId: 'employer-offer' } },
+    },
+    'offers/offer-owned-by-institution': {
+      id: 'offer-owned-by-institution', institutionId: uid, employerId: 'employer-offer',
+      studentId: 'student-offer-owned-by-institution', campaignId: 'campaign-offer-institution',
+    },
     'campaigns/campaign-targeted-to-institution': { id: 'campaign-targeted-to-institution', targetedInstitutionIds: [uid] },
     'campaigns/campaign-with-candidate-privacy-leak': { id: 'campaign-with-candidate-privacy-leak', targetedInstitutionIds: [uid], candidateOpportunities: [{ studentName: 'Private Candidate' }] },
     'calls/call-owned-by-institution': { id: 'call-owned-by-institution', institutionId: uid },
@@ -332,7 +339,7 @@ test('candidate profile reads require a verified employer and current campaign c
       campaignConsents: { 'campaign-profile-boundary': { status: 'approved', employerId: uid } },
     },
     'candidateProfiles/profile-boundary': { studentId: 'student-profile-boundary', employerId: uid, campaignId: 'campaign-profile-boundary', name: 'Candidate' },
-    'offers/offer-profile-boundary': { id: 'offer-profile-boundary', studentId: 'student-profile-boundary', employerId: uid, salaryLPA: 9 },
+    'offers/offer-profile-boundary': { id: 'offer-profile-boundary', studentId: 'student-profile-boundary', employerId: uid, campaignId: 'campaign-profile-boundary', salaryLPA: 9 },
   });
 
   for (const status of ['pending', 'rejected'] as const) {
@@ -356,6 +363,14 @@ test('candidate profile reads require a verified employer and current campaign c
   await assertSucceeds(getDoc(doc(verifiedDb, 'offers', 'offer-profile-boundary')));
   const visible = await assertSucceeds(getDocs(query(collection(verifiedDb, 'candidateProfiles'), where('employerId', '==', uid))));
   assert.equal(visible.size, 1);
+
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'students', 'student-profile-boundary'), {
+      campaignConsents: { 'campaign-profile-boundary': { status: 'denied', employerId: uid } },
+    });
+  });
+  await assertFails(getDoc(doc(verifiedDb, 'candidateProfiles', 'profile-boundary')));
+  await assertFails(getDoc(doc(verifiedDb, 'offers', 'offer-profile-boundary')));
 });
 
 test('employer opportunity reads are blocked until the student explicitly consents', async () => {
