@@ -169,11 +169,11 @@ test('authoritative Firestore role grants admin access without a token claim', a
 
   const storedRoleOnly = testEnv.authenticatedContext('stored-admin').firestore();
   await assertSucceeds(getDoc(doc(storedRoleOnly, 'system', 'restricted')));
-  await assertSucceeds(updateDoc(doc(storedRoleOnly, 'users', 'target-user'), { role: 'super_admin' }));
+  await assertFails(updateDoc(doc(storedRoleOnly, 'users', 'target-user'), { role: 'super_admin' }));
 
   const claimAndStoredRole = roleContext('stored-admin', 'super_admin').firestore();
   await assertSucceeds(getDoc(doc(claimAndStoredRole, 'system', 'restricted')));
-  await assertSucceeds(updateDoc(doc(claimAndStoredRole, 'users', 'target-user'), { role: 'super_admin' }));
+  await assertFails(updateDoc(doc(claimAndStoredRole, 'users', 'target-user'), { role: 'super_admin' }));
 });
 
 test('stale super_admin token loses access immediately after authoritative role demotion', async () => {
@@ -201,4 +201,37 @@ test('stored ordinary role can satisfy hasRole when token role claim is absent',
     id: 'stored-employer',
     name: 'Stored-role employer',
   }));
+});
+
+
+test('super-admin cannot bypass the audited role lifecycle with direct Firestore writes', async () => {
+  await seed({ 'users/root-admin': { role: 'super_admin' }, 'users/target-role': { role: 'student' } });
+  const admin = roleContext('root-admin', 'super_admin').firestore();
+  await assertFails(updateDoc(doc(admin, 'users', 'target-role'), { role: 'super_admin' }));
+  await assertFails(updateDoc(doc(admin, 'users', 'target-role'), { role: 'employer' }));
+});
+
+test('employer self-enrollment cannot forge verification or tier fields', async () => {
+  const employer = roleContext('employer-self', 'employer').firestore();
+  await assertSucceeds(setDoc(doc(employer, 'employers', 'employer-self'), { id: 'employer-self', name: 'Pending employer', verificationStatus: 'pending' }));
+  await assertFails(setDoc(doc(employer, 'employers', 'employer-forged'), { name: 'Forged employer', verificationStatus: 'verified' }));
+  await assertFails(setDoc(doc(employer, 'employers', 'employer-tier'), { name: 'Forged tier', verificationStatus: 'pending', tier: 'Tier-1' }));
+  await assertFails(setDoc(doc(employer, 'employers', 'employer-admin'), { name: 'Forged admin', verifiedByAdmin: true }));
+});
+
+test('institution self-enrollment cannot forge empanelment or tier fields', async () => {
+  const institution = roleContext('institution-self', 'institution').firestore();
+  await assertSucceeds(setDoc(doc(institution, 'institutions', 'institution-self'), { id: 'institution-self', name: 'Pending institution', empanelmentStatus: 'pending' }));
+  await assertFails(setDoc(doc(institution, 'institutions', 'institution-forged'), { name: 'Forged institution', empanelmentStatus: 'empanelled' }));
+  await assertFails(setDoc(doc(institution, 'institutions', 'institution-tier'), { name: 'Forged tier', empanelmentStatus: 'pending', tier: 'Tier-1' }));
+  await assertFails(setDoc(doc(institution, 'institutions', 'institution-admin'), { name: 'Forged admin', verifiedByAdmin: true }));
+});
+
+test('student cannot seed protected verification, consent, evidence or placement state on create', async () => {
+  const student = roleContext('student-create-forged', 'student').firestore();
+  await assertSucceeds(setDoc(doc(student, 'students', 'student-safe'), { name: 'Safe student', availability: 'actively_seeking' }));
+  await assertFails(setDoc(doc(student, 'students', 'student-verified'), { name: 'Forged verification', platformVerificationStatus: 'verified' }));
+  await assertFails(setDoc(doc(student, 'students', 'student-consent'), { name: 'Forged consent', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'employer-1' } } }));
+  await assertFails(setDoc(doc(student, 'students', 'student-evidence'), { name: 'Forged evidence', evidenceIds: ['evidence-forged'] }));
+  await assertFails(setDoc(doc(student, 'students', 'student-placement'), { name: 'Forged placement', placementStatus: 'placed', placedCompany: 'Fake Corp', placedSalaryLPA: 30 }));
 });
