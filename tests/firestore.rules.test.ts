@@ -332,6 +332,7 @@ test('candidate profile reads require a verified employer and current campaign c
       campaignConsents: { 'campaign-profile-boundary': { status: 'approved', employerId: uid } },
     },
     'candidateProfiles/profile-boundary': { studentId: 'student-profile-boundary', employerId: uid, campaignId: 'campaign-profile-boundary', name: 'Candidate' },
+    'offers/offer-profile-boundary': { id: 'offer-profile-boundary', studentId: 'student-profile-boundary', employerId: uid, salaryLPA: 9 },
   });
 
   for (const status of ['pending', 'rejected'] as const) {
@@ -339,6 +340,7 @@ test('candidate profile reads require a verified employer and current campaign c
     const db = roleContext(uid, 'employer').firestore();
     await assertFails(getDoc(doc(db, 'candidateProfiles', 'profile-boundary')));
     await assertFails(getDocs(query(collection(db, 'candidateProfiles'), where('employerId', '==', uid))));
+    await assertFails(getDoc(doc(db, 'offers', 'offer-profile-boundary')));
   }
   await testEnv.withSecurityRulesDisabled(async context => {
     await deleteDoc(doc(context.firestore(), 'employers', uid));
@@ -346,10 +348,12 @@ test('candidate profile reads require a verified employer and current campaign c
   const pendingDb = roleContext(uid, 'employer').firestore();
   await assertFails(getDoc(doc(pendingDb, 'candidateProfiles', 'profile-boundary')));
   await assertFails(getDocs(query(collection(pendingDb, 'candidateProfiles'), where('employerId', '==', uid))));
+  await assertFails(getDoc(doc(pendingDb, 'offers', 'offer-profile-boundary')));
 
   await seed({ [`employers/${uid}`]: { id: uid, verificationStatus: 'verified' } });
   const verifiedDb = roleContext(uid, 'employer').firestore();
   await assertSucceeds(getDoc(doc(verifiedDb, 'candidateProfiles', 'profile-boundary')));
+  await assertSucceeds(getDoc(doc(verifiedDb, 'offers', 'offer-profile-boundary')));
   const visible = await assertSucceeds(getDocs(query(collection(verifiedDb, 'candidateProfiles'), where('employerId', '==', uid))));
   assert.equal(visible.size, 1);
 });
