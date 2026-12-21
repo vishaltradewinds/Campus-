@@ -199,21 +199,22 @@ export const EmployerPortal: React.FC = () => {
     setSelectedCandidateIds(topIds);
   };
 
-  const handleBatchAdvanceCandidates = (targetStage: 'shortlisted' | 'interviewing' | 'offered') => {
+  const handleBatchAdvanceCandidates = async (targetStage: 'shortlisted' | 'interviewing' | 'offered') => {
     if (selectedCandidateIds.length === 0) return;
-    let count = 0;
-    selectedCandidateIds.forEach((studentId) => {
+    const tasks = selectedCandidateIds.map(async (studentId) => {
       const opp = studentOpportunities.find(
         (o) => o.studentId === studentId && (o.campaignId === activeCampaign?.id || !o.campaignId)
       );
-      if (opp) {
-        advanceCandidateStage(opp.id, targetStage, targetStage === 'offered' ? { offer: { salaryLPA: Number(activeRequirement?.salaryMinLPA || 0), terms: `Campus offer for ${activeRequirement?.role || opp.role || 'the selected role'}.` } } : undefined);
-        count++;
-      }
+      if (!opp) return false;
+      await advanceCandidateStage(opp.id, targetStage, targetStage === 'offered' ? { offer: { salaryLPA: Number(activeRequirement?.salaryMinLPA || 0), terms: `Campus offer for ${activeRequirement?.role || opp.role || 'the selected role'}.` } } : undefined);
+      return true;
     });
-    setCallSuccessMessage(`Batch Action Executed: Advanced ${count || selectedCandidateIds.length} candidate(s) to "${targetStage.toUpperCase()}"!`);
+    const results = await Promise.allSettled(tasks);
+    const succeeded = results.filter(result => result.status === 'fulfilled' && result.value).length;
+    const failed = selectedCandidateIds.length - succeeded;
+    setCallSuccessMessage(`Batch ${targetStage.toUpperCase()}: ${succeeded} completed; ${failed} not advanced. Review consent and assessment gates for failures.`);
     setSelectedCandidateIds([]);
-    setTimeout(() => setCallSuccessMessage(null), 5000);
+    setTimeout(() => setCallSuccessMessage(null), 7000);
   };
 
   const handleOpenAssessmentReview = async (candidate: { opportunity: any; studentName: string; institutionName: string; role: string }) => {
@@ -274,7 +275,7 @@ export const EmployerPortal: React.FC = () => {
     });
   };
 
-  const handleSubmitScorecard = () => {
+  const handleSubmitScorecard = async () => {
     if (!activeScorecardCandidate) return;
     const opp = activeScorecardCandidate.opportunity;
     const overallRating = Math.round(
@@ -288,12 +289,18 @@ export const EmployerPortal: React.FC = () => {
 
     if (opp?.id) {
       const nextStage = scorecardRatings.recommendation === 'no_hire' ? 'rejected' : 'offered';
-      advanceCandidateStage(opp.id, nextStage, nextStage === 'offered' ? {
-        interviewFeedback: formattedFeedback,
-        offer: { salaryLPA: Number(opp.salaryLPA || activeRequirement?.salaryMinLPA || 0), terms: `Offer issued after employer scorecard approval for ${opp.role || activeRequirement?.role || 'the selected role'}.` },
-      } : {
-        interviewFeedback: formattedFeedback,
-      });
+      try {
+        await advanceCandidateStage(opp.id, nextStage, nextStage === 'offered' ? {
+          interviewFeedback: formattedFeedback,
+          offer: { salaryLPA: Number(opp.salaryLPA || activeRequirement?.salaryMinLPA || 0), terms: `Offer issued after employer scorecard approval for ${opp.role || activeRequirement?.role || 'the selected role'}.` },
+        } : {
+          interviewFeedback: formattedFeedback,
+        });
+      } catch (error) {
+        console.error('Interview scorecard transition failed', error);
+        setScorecardSuccessToast('Scorecard transition was not saved. Refresh the opportunity and retry.');
+        return;
+      }
     }
 
     setScorecardSuccessToast(`Evaluation scorecard recorded for ${activeScorecardCandidate.studentName}. Verdict: ${scorecardRatings.recommendation.toUpperCase()} (Rating: ${overallRating}/5)`);
