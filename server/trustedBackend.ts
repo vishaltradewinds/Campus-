@@ -602,6 +602,7 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
  const next=String(p.nextStage);
  if(!stages.includes(next))throw new Error('Invalid recruitment stage');
  if(!(allowedTransitions[o.stage]||[]).includes(next))throw new Error(`Invalid transition from ${o.stage} to ${next}`);
+ if(actor.role==='employer'||(actor.role==='institution'&&next==='joined')){const student=await must('students',o.studentId);const consent=student.campaignConsents?.[o.campaignId];if(!o.consentedAt||!consent||consent.status!=='approved'||consent.employerId!==o.employerId)throw new Error('Current explicit candidate consent is required for this recruitment action');}
  if(!(stageRoles[next]||[]).includes(actor.role))throw new Error(`Role ${actor.role} cannot advance to ${next}`);
  if(next==='assessment_completed'&&actor.role!=='student')throw new Error('Only the student may submit assessment evidence');
  const assessmentScore=next==='assessment_completed'?scoreAssessmentResponse(String(p.meta?.assessmentResponse||'')):undefined;
