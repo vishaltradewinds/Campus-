@@ -477,9 +477,14 @@ export async function recordRazorpayWebhook(input:{eventId:string;eventType:stri
    const event={id:input.eventId,eventId:input.eventId,ownerUid:matched?invoice.ownerUid:'',type:input.eventType,provider:'razorpay',orderId:input.orderId||'',paymentId:input.paymentId||'',refundId:input.refundId||'',refundAmountMinor:isRefundEvent?refundAmount:0,invoiceId:resolvedInvoiceId,status:eventStatus,reportedStatus:input.status,amountMinor:amount,currency,timestamp:now,immutable:true,payloadFingerprint};
    const writes:any[]=[{name:nameOf('billingEvents',input.eventId),data:event}];
    if(matched&&!quarantined&&!isRefundEvent){
-    const nextStatus=input.status==='captured'?'paid':input.status==='failed'?'payment_failed':invoice.status;
-    writes.push({name:nameOf('invoices',invoice.id),data:{...invoice,status:nextStatus,lastPaymentId:input.paymentId||invoice.lastPaymentId,lastProviderEventId:input.eventId,updatedAt:now}});
-    if(invoice.campaignId){const charge=await readTx(nameOf('campaignCharges',invoice.id),t);if(charge)writes.push({name:nameOf('campaignCharges',invoice.id),data:{...charge,status:nextStatus,updatedAt:now,lastProviderEventId:input.eventId}});}
+    const protectedStatuses=['paid','partially_refunded','refunded'];
+    const nextStatus=input.status==='captured'&&!['partially_refunded','refunded'].includes(String(invoice.status))?'paid':input.status==='failed'&&!protectedStatuses.includes(String(invoice.status))?'payment_failed':invoice.status;
+    // A late failure for another payment attempt must not downgrade a captured invoice;
+    // a late capture must not erase a refund already recorded for that invoice.
+    if(nextStatus!==invoice.status){
+     writes.push({name:nameOf('invoices',invoice.id),data:{...invoice,status:nextStatus,lastPaymentId:input.paymentId||invoice.lastPaymentId,lastProviderEventId:input.eventId,updatedAt:now}});
+     if(invoice.campaignId){const charge=await readTx(nameOf('campaignCharges',invoice.id),t);if(charge)writes.push({name:nameOf('campaignCharges',invoice.id),data:{...charge,status:nextStatus,updatedAt:now,lastProviderEventId:input.eventId}});}
+    }
    } else if(matched&&!quarantined&&input.eventType==='refund.processed'){
     const totalRefunded=refundedSoFar+refundAmount,nextStatus=totalRefunded===invoice.amountMinor?'refunded':'partially_refunded';
     writes.push({name:nameOf('invoices',invoice.id),data:{...invoice,status:nextStatus,refundedAmountMinor:totalRefunded,lastRefundId:input.refundId,lastProviderEventId:input.eventId,updatedAt:now}});
