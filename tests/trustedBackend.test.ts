@@ -1325,7 +1325,7 @@ test('SUBMIT_CONSENT atomically records campaign-scoped consent for Firestore au
       id: 'opportunity-consent-sync', studentId: 'student-consent-sync',
       employerId: 'employer-consent-sync', campaignId: 'campaign-consent-sync', stage: 'invited',
     },
-    'campaigns/campaign-consent-sync': { id: 'campaign-consent-sync', funnel: { applicationsConsented: 0 } },
+    'campaigns/campaign-consent-sync': { id: 'campaign-consent-sync', employerId: 'employer-consent-sync', funnel: { applicationsConsented: 0 } },
   });
   await backend.executeRecruitmentTransition({
     actorUid: 'student-consent-sync', requestId: 'consent-sync-001', action: 'SUBMIT_CONSENT',
@@ -1357,7 +1357,7 @@ test('employer recruitment transitions fail closed without current campaign cons
       id: 'student-consent-gate',
       campaignConsents: { 'campaign-consent-gate': { status: 'denied', employerId: 'employer-consent-gate' } },
     },
-    'campaigns/campaign-consent-gate': { id: 'campaign-consent-gate', funnel: {} },
+    'campaigns/campaign-consent-gate': { id: 'campaign-consent-gate', employerId: 'employer-consent-gate', funnel: {} },
   });
   await assert.rejects(() => backend.executeRecruitmentTransition({
     actorUid: 'employer-consent-gate', requestId: 'consent-gate-denied-1', action: 'ADVANCE_CANDIDATE_STAGE',
