@@ -8,7 +8,7 @@ type Doc = Record<string, any>;
 const firestoreValue = (value: any): any => value === null ? { nullValue: 'NULL_VALUE' } : typeof value === 'string' ? { stringValue: value } : typeof value === 'boolean' ? { booleanValue: value } : typeof value === 'number' ? { integerValue: String(value) } : Array.isArray(value) ? { arrayValue: { values: value.map(firestoreValue) } } : { mapValue: { fields: Object.fromEntries(Object.entries(value).map(([k, v]) => [k, firestoreValue(v)])) } };
 const firestoreDoc = (path: string, data: Doc) => ({ name: `projects/nexustalent-test/databases/(default)/documents/${path}`, fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, firestoreValue(v)])) });
 function installMock(docs: Record<string, Doc | null>) {
-  const seededDocs: Record<string, Doc | null> = { ...docs };
+  const seededDocs: Record<string, Doc | null> = docs;
   for (const [path, value] of Object.entries(docs)) {
     if (!path.startsWith('users/') || !value) continue;
     const uid = path.slice('users/'.length);
