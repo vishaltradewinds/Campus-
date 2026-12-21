@@ -544,7 +544,13 @@ export async function provisionCandidateProjection(input:CandidateProjectionRequ
   if(actor.role==='institution'&&student.institutionId!==input.actorUid)throw new Error('Institution is not authorized for this student');
   const consent=student.campaignConsents?.[input.campaignId]; if(!consent||consent.status!=='approved')throw new Error('Explicit campaign consent is required before projection'); if(consent.employerId!==campaign.employerId)throw new Error('Consent does not match the campaign employer');
   const id=hash(`${campaign.employerId}:${input.campaignId}:${input.studentId}`), pn=nameOf('candidateProfiles',id), an=nameOf('auditEvents',hash(`${input.requestId}:${input.actorUid}:${input.campaignId}:${input.studentId}`));
-  const existingAudit=await readTx(an,t); if(existingAudit){await rollback(t);return {projectionId:id,replayed:true};}
+  const consentScope={academicDataShared:!!consent.academicDataShared,skillBenchmarksShared:!!consent.skillBenchmarksShared,projectReposShared:!!consent.projectReposShared,contactInfoShared:!!consent.contactInfoShared};
+  const requestFingerprint=hash(stableJson({actorUid:input.actorUid,campaignId:input.campaignId,studentId:input.studentId,consentScope}));
+  const existingAudit=await readTx(an,t);
+  if(existingAudit){
+   if(existingAudit.actorUid!==input.actorUid||existingAudit.action!=='CANDIDATE_PROJECTION_PROVISIONED'||existingAudit.requestFingerprint!==requestFingerprint){await rollback(t);throw new Error('requestId was already used for a different candidate projection or its original consent scope cannot be verified');}
+   await rollback(t);return {projectionId:id,replayed:true};
+  }
   const evidenceIds=Array.isArray(student.evidenceIds)?student.evidenceIds:[]; const evidenceRecords=(await Promise.all(evidenceIds.map((eid:string)=>readTx(nameOf('careerEvidence',eid),t)))).filter(Boolean) as any[];
   const verifiedEvidence=evidenceRecords.filter((e:any)=>e.status==='verified' && (!e.expiresAt || new Date(e.expiresAt).getTime()>Date.now()) && e.studentId===input.studentId);
   const projection:any={studentId:input.studentId,employerId:campaign.employerId,campaignId:input.campaignId,role:campaign.requirement?.role||'Hiring Opportunity',name:student.name||'Candidate',institutionId:student.institutionId||'',institutionName:student.institutionName||'',candidateType:student.candidateType||'unknown',consentStatus:'approved',consentUpdatedAt:consent.updatedAt||new Date().toISOString(),projectionVersion:2,updatedAt:new Date().toISOString()};
@@ -555,7 +561,7 @@ export async function provisionCandidateProjection(input:CandidateProjectionRequ
     projection.verifiedEvidence=verifiedSkillEvidence.map((e:any)=>({id:e.id,claimType:e.claimType,claimKey:e.claimKey,claimValue:e.claimValue,sourceType:e.sourceType,reviewedAt:e.reviewedAt,expiresAt:e.expiresAt||null}));
   }
   if(consent.projectReposShared)projection.projects=Array.isArray(student.projects)?student.projects:[]; if(consent.contactInfoShared)projection.email=student.email||'';
-  const audit={eventId:an.split('/').pop(),requestId:input.requestId,actorUid:input.actorUid,actorRole:actor.role,subjectStudentId:input.studentId,employerId:campaign.employerId,campaignId:input.campaignId,action:'CANDIDATE_PROJECTION_PROVISIONED',consentScope:{academicDataShared:!!consent.academicDataShared,skillBenchmarksShared:!!consent.skillBenchmarksShared,projectReposShared:!!consent.projectReposShared,contactInfoShared:!!consent.contactInfoShared},projectionId:id,timestamp:new Date().toISOString(),immutable:true};
+  const audit={eventId:an.split('/').pop(),requestId:input.requestId,requestFingerprint,actorUid:input.actorUid,actorRole:actor.role,subjectStudentId:input.studentId,employerId:campaign.employerId,campaignId:input.campaignId,action:'CANDIDATE_PROJECTION_PROVISIONED',consentScope,projectionId:id,timestamp:new Date().toISOString(),immutable:true};
   // Replace the full projection on every new request so narrowed consent scopes scrub previously shared fields.
   await commit(t,[{name:pn,data:projection},{name:an,data:audit}]); return {projectionId:id,replayed:false};
  }catch(e){await rollback(t);throw e;}});
