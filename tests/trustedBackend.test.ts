@@ -24,6 +24,7 @@ function installMock(docs: Record<string, Doc | null>) {
     const transactionQuery = url.indexOf('?transaction=', documentsStart);
     if (documentsStart < 0 || transactionQuery < 0) return new Response('{}', { status: 404 });
     const key = decodeURIComponent(url.slice(documentsStart + documentsMarker.length, transactionQuery));
+    const data = docs[key];
     if (!data) return new Response(JSON.stringify({ error: { message: 'not found' } }), { status: 404 });
     return new Response(JSON.stringify(firestoreDoc(key, data)), { status: 200, headers: { 'content-type': 'application/json' } });
   };
