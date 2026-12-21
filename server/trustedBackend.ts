@@ -60,7 +60,7 @@ export interface TrustedProfileMutationRequest {
 }
 
 export async function executeTrustedProfileMutation(input:TrustedProfileMutationRequest):Promise<{replayed:boolean;auditEventId:string;ids:string[]}>{
- return firebaseIdTokenContext.run(input.firebaseIdToken||'',async()=>{
+ return firebaseIdTokenContext.run('',async()=>{
   if(!RE.test(input.requestId))throw new Error('Invalid requestId');
   const t=await begin();
   try{
@@ -244,7 +244,7 @@ export async function approveUserRoleChange(input:{approverUid:string;requestId:
 }
 
 export async function submitCareerEvidence(input:CareerEvidenceRequest & {firebaseIdToken?:string}):Promise<{evidenceId:string;replayed:boolean}>{
- return firebaseIdTokenContext.run(input.firebaseIdToken || '', async()=>{ 
+ return firebaseIdTokenContext.run('', async()=>{ 
   if(!RE.test(input.requestId)||!RE.test(input.evidenceId)) throw new Error('Invalid request or evidence identifier');
   const allowedClaims=['identity','institution','education','skill','project','internship','assessment','employment_outcome'];
   const allowedSources=['student_submission','institution','employer','assessment_provider','platform'];
@@ -308,12 +308,16 @@ export async function authorizeCommercialCampaign(actorUid:string,campaignId:str
  });
 }
 
+// Server-owned collections (auditEvents, recruitment workflow records, evidence, projections,
+// and commercial ledgers) deny browser writes in Firestore Rules. These handlers therefore use
+// workload identity only after their HTTP routes verify the caller ID token and the handler
+// independently derives/checks actor role, ownership, consent, and request identity.
 export interface CommercialOrderReservationInput { actorUid:string; requestId:string; invoiceId:string; ownerUid:string; amountMinor:number; currency:string; description:string; campaignId?:string; firebaseIdToken?:string }
 const commercialRequestId=(actorUid:string,requestId:string)=>hash(`${actorUid}:${requestId}:RAZORPAY_ORDER`);
 const commercialRequestHash=(input:CommercialOrderReservationInput)=>hash(JSON.stringify({ownerUid:input.ownerUid,amountMinor:input.amountMinor,currency:input.currency.toUpperCase(),description:input.description,campaignId:input.campaignId||''}));
 
 export async function reserveCommercialOrder(input:CommercialOrderReservationInput){
- return firebaseIdTokenContext.run(input.firebaseIdToken||'',async()=>{
+ return firebaseIdTokenContext.run('',async()=>{
   if(!RE.test(input.requestId)||!RE.test(input.invoiceId))throw new Error('Invalid commercial identifier');
   if(input.actorUid!==input.ownerUid)throw new Error('Commercial invoice ownership mismatch');
   if(!Number.isInteger(input.amountMinor)||input.amountMinor<=0)throw new Error('Invoice amount must be a positive integer in minor currency units');
@@ -348,7 +352,7 @@ export async function reserveCommercialOrder(input:CommercialOrderReservationInp
 }
 
 export async function completeCommercialOrder(input:CommercialOrderReservationInput & {providerOrderId:string}){
- return firebaseIdTokenContext.run(input.firebaseIdToken||'',async()=>{
+ return firebaseIdTokenContext.run('',async()=>{
   const t=await begin(); try{
    const id=commercialRequestId(input.actorUid,input.requestId),path=nameOf('commercialOrderRequests',id),reservation=await readTx(path,t);
    if(!reservation||reservation.requestHash!==commercialRequestHash(input)||reservation.invoiceId!==input.invoiceId)throw new Error('Commercial order reservation was not found or did not match');
@@ -534,7 +538,7 @@ export async function getAuthorizedMatchInsightContext(input:{actorUid:string;ca
 }
 
 export async function provisionCandidateProjection(input:CandidateProjectionRequest & {firebaseIdToken?:string}):Promise<{projectionId:string;replayed:boolean}>{
- return firebaseIdTokenContext.run(input.firebaseIdToken || '', async()=>{ if(!RE.test(input.requestId))throw new Error('Invalid requestId'); const t=await begin(); try{
+ return firebaseIdTokenContext.run('', async()=>{ if(!RE.test(input.requestId))throw new Error('Invalid requestId'); const t=await begin(); try{
   const [actor,campaign,student]=await Promise.all([readTx(nameOf('users',input.actorUid),t),readTx(nameOf('campaigns',input.campaignId),t),readTx(nameOf('students',input.studentId),t)]);
   if(!actor||!campaign||!student)throw new Error('Required recruitment records were not found');
   if(!['employer','institution'].includes(actor.role))throw new Error('Only employers or institutions may provision candidate projections');
@@ -602,7 +606,7 @@ const counted:Record<string,string>={assessment_completed:'assessmentsCompleted'
 const scoreAssessmentResponse=(response:string)=>{const text=response.trim();if(text.length<80)throw new Error('Assessment response is too short to score');const words=text.split(/\\s+/).filter(Boolean).length;const sentences=(text.match(/[.!?]/g)||[]).length;const paragraphs=(text.match(/\\n\\s*\\n/g)||[]).length+1;return Math.min(100,Math.max(20,20+Math.min(35,Math.floor(words/12)*5)+Math.min(30,Math.floor(text.length/160)*5)+Math.min(15,sentences*2)+Math.min(10,paragraphs*2)));};
 
 export async function executeRecruitmentTransition(input:RecruitmentTransitionRequest & {firebaseIdToken?:string}):Promise<RecruitmentTransitionResult>{
- return firebaseIdTokenContext.run(input.firebaseIdToken || '', async()=>{ if(!RE.test(input.requestId))throw new Error('Invalid requestId'); const t=await begin(); try{
+ return firebaseIdTokenContext.run('', async()=>{ if(!RE.test(input.requestId))throw new Error('Invalid requestId'); const t=await begin(); try{
   const aid=auditId(input),an=nameOf('auditEvents',aid),requestFingerprint=hash(stableJson({action:input.action,payload:input.payload||{}})),existing=await readTx(an,t);
   if(existing){
    if(existing.actorUid!==input.actorUid||existing.action!==input.action||existing.requestFingerprint!==requestFingerprint){await rollback(t);throw new Error('requestId was already used for a different recruitment transition or its original payload cannot be verified');}
