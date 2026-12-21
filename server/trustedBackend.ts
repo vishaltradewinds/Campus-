@@ -59,6 +59,10 @@ export interface TrustedProfileMutationRequest {
   firebaseIdToken?: string;
 }
 
+// These trusted HTTP handlers are called only after server.ts verifies the Firebase ID token
+// and derives actorUid from that verified identity. Server-owned Firestore writes use workload
+// identity because Security Rules intentionally deny browser writes to audit and domain ledgers;
+// every handler must therefore re-check actor role, tenant ownership, consent, and request scope.
 export async function executeTrustedProfileMutation(input:TrustedProfileMutationRequest):Promise<{replayed:boolean;auditEventId:string;ids:string[]}>{
  return firebaseIdTokenContext.run('',async()=>{
   if(!RE.test(input.requestId))throw new Error('Invalid requestId');
