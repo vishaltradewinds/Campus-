@@ -204,6 +204,7 @@ test('stored ordinary role can satisfy hasRole when token role claim is absent',
 });
 
 
+
 test('super-admin cannot bypass the audited role lifecycle with direct Firestore writes', async () => {
   await seed({ 'users/root-admin': { role: 'super_admin' }, 'users/target-role': { role: 'student' } });
   const admin = roleContext('root-admin', 'super_admin').firestore();
@@ -212,26 +213,36 @@ test('super-admin cannot bypass the audited role lifecycle with direct Firestore
 });
 
 test('employer self-enrollment cannot forge verification or tier fields', async () => {
-  const employer = roleContext('employer-self', 'employer').firestore();
-  await assertSucceeds(setDoc(doc(employer, 'employers', 'employer-self'), { id: 'employer-self', name: 'Pending employer', verificationStatus: 'pending' }));
-  await assertFails(setDoc(doc(employer, 'employers', 'employer-forged'), { name: 'Forged employer', verificationStatus: 'verified' }));
-  await assertFails(setDoc(doc(employer, 'employers', 'employer-tier'), { name: 'Forged tier', verificationStatus: 'pending', tier: 'Tier-1' }));
-  await assertFails(setDoc(doc(employer, 'employers', 'employer-admin'), { name: 'Forged admin', verifiedByAdmin: true }));
+  const pending = roleContext('employer-pending', 'employer').firestore();
+  await assertSucceeds(setDoc(doc(pending, 'employers', 'employer-pending'), { id: 'employer-pending', name: 'Pending employer', verificationStatus: 'pending' }));
+  const verified = roleContext('employer-forged', 'employer').firestore();
+  await assertFails(setDoc(doc(verified, 'employers', 'employer-forged'), { name: 'Forged employer', verificationStatus: 'verified' }));
+  const tiered = roleContext('employer-tier', 'employer').firestore();
+  await assertFails(setDoc(doc(tiered, 'employers', 'employer-tier'), { name: 'Forged tier', verificationStatus: 'pending', tier: 'Tier-1' }));
+  const adminFlag = roleContext('employer-admin', 'employer').firestore();
+  await assertFails(setDoc(doc(adminFlag, 'employers', 'employer-admin'), { name: 'Forged admin', verifiedByAdmin: true }));
 });
 
 test('institution self-enrollment cannot forge empanelment or tier fields', async () => {
-  const institution = roleContext('institution-self', 'institution').firestore();
-  await assertSucceeds(setDoc(doc(institution, 'institutions', 'institution-self'), { id: 'institution-self', name: 'Pending institution', empanelmentStatus: 'pending' }));
-  await assertFails(setDoc(doc(institution, 'institutions', 'institution-forged'), { name: 'Forged institution', empanelmentStatus: 'empanelled' }));
-  await assertFails(setDoc(doc(institution, 'institutions', 'institution-tier'), { name: 'Forged tier', empanelmentStatus: 'pending', tier: 'Tier-1' }));
-  await assertFails(setDoc(doc(institution, 'institutions', 'institution-admin'), { name: 'Forged admin', verifiedByAdmin: true }));
+  const pending = roleContext('institution-pending', 'institution').firestore();
+  await assertSucceeds(setDoc(doc(pending, 'institutions', 'institution-pending'), { id: 'institution-pending', name: 'Pending institution', empanelmentStatus: 'pending' }));
+  const empanelled = roleContext('institution-forged', 'institution').firestore();
+  await assertFails(setDoc(doc(empanelled, 'institutions', 'institution-forged'), { name: 'Forged institution', empanelmentStatus: 'empanelled' }));
+  const tiered = roleContext('institution-tier', 'institution').firestore();
+  await assertFails(setDoc(doc(tiered, 'institutions', 'institution-tier'), { name: 'Forged tier', empanelmentStatus: 'pending', tier: 'Tier-1' }));
+  const adminFlag = roleContext('institution-admin', 'institution').firestore();
+  await assertFails(setDoc(doc(adminFlag, 'institutions', 'institution-admin'), { name: 'Forged admin', verifiedByAdmin: true }));
 });
 
 test('student cannot seed protected verification, consent, evidence or placement state on create', async () => {
-  const student = roleContext('student-create-forged', 'student').firestore();
-  await assertSucceeds(setDoc(doc(student, 'students', 'student-safe'), { name: 'Safe student', availability: 'actively_seeking' }));
-  await assertFails(setDoc(doc(student, 'students', 'student-verified'), { name: 'Forged verification', platformVerificationStatus: 'verified' }));
-  await assertFails(setDoc(doc(student, 'students', 'student-consent'), { name: 'Forged consent', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'employer-1' } } }));
-  await assertFails(setDoc(doc(student, 'students', 'student-evidence'), { name: 'Forged evidence', evidenceIds: ['evidence-forged'] }));
-  await assertFails(setDoc(doc(student, 'students', 'student-placement'), { name: 'Forged placement', placementStatus: 'placed', placedCompany: 'Fake Corp', placedSalaryLPA: 30 }));
+  const safe = roleContext('student-safe', 'student').firestore();
+  await assertSucceeds(setDoc(doc(safe, 'students', 'student-safe'), { name: 'Safe student', availability: 'actively_seeking' }));
+  const verified = roleContext('student-verified', 'student').firestore();
+  await assertFails(setDoc(doc(verified, 'students', 'student-verified'), { name: 'Forged verification', platformVerificationStatus: 'verified' }));
+  const consent = roleContext('student-consent', 'student').firestore();
+  await assertFails(setDoc(doc(consent, 'students', 'student-consent'), { name: 'Forged consent', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'employer-1' } } }));
+  const evidence = roleContext('student-evidence', 'student').firestore();
+  await assertFails(setDoc(doc(evidence, 'students', 'student-evidence'), { name: 'Forged evidence', evidenceIds: ['evidence-forged'] }));
+  const placement = roleContext('student-placement', 'student').firestore();
+  await assertFails(setDoc(doc(placement, 'students', 'student-placement'), { name: 'Forged placement', placementStatus: 'placed', placedCompany: 'Fake Corp', placedSalaryLPA: 30 }));
 });
