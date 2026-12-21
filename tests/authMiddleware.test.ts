@@ -61,7 +61,7 @@ test("Firebase Express middleware returns 503 when the bounded lookup times out"
   const middleware = createFirebaseIdTokenMiddleware({
     getApiKey: () => "test-key",
     timeoutMs: 5,
-    fetcher: async (_input, init) => new Promise((_resolve, reject) => {
+    fetcher: async (_input, init) => new Promise<Response>((_resolve, reject) => {
       init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
     }),
   });
