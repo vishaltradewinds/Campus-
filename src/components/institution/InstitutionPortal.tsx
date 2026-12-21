@@ -152,6 +152,7 @@ export const InstitutionPortal: React.FC = () => {
     e.preventDefault();
     if (!selectedCallToRespond) return;
     setCallResponseError(null);
+    setVerificationFeedback(null);
     try {
       await respondToCallForTalent(
         selectedCallToRespond.id,
@@ -171,6 +172,7 @@ export const InstitutionPortal: React.FC = () => {
   const handleActivateStudents = async () => {
     if (!selectedCallForActivation || selectedStudentIdsToActivate.length === 0) return;
     setActivationErrorMessage(null);
+    setActivationSuccessMessage(null);
     try {
       const count = selectedStudentIdsToActivate.length;
       await activateInstitutionStudents(selectedCallForActivation, selectedStudentIdsToActivate);
@@ -186,6 +188,7 @@ export const InstitutionPortal: React.FC = () => {
   const handlePublishAvailability = async (e: React.FormEvent) => {
     e.preventDefault();
     setPubError(null);
+    setPubSuccess(false);
     try {
       await publishInstitutionAvailability(
         currentInstitution.id,
