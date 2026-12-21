@@ -273,6 +273,8 @@ test('only empanelled institutions can read associated student and recruitment r
     for (const [collectionName, documentId] of paths) {
       await assertFails(getDoc(doc(db, collectionName, documentId)));
     }
+    await assertFails(getDocs(query(collection(db, 'students'), where('institutionId', '==', uid))));
+    await assertFails(getDocs(query(collection(db, 'campaigns'), where('targetedInstitutionIds', 'array-contains', uid))));
   }
 
   await testEnv.withSecurityRulesDisabled(async context => {
@@ -282,6 +284,8 @@ test('only empanelled institutions can read associated student and recruitment r
   for (const [collectionName, documentId] of paths) {
     await assertFails(getDoc(doc(missingDb, collectionName, documentId)));
   }
+  await assertFails(getDocs(query(collection(missingDb, 'students'), where('institutionId', '==', uid))));
+  await assertFails(getDocs(query(collection(missingDb, 'campaigns'), where('targetedInstitutionIds', 'array-contains', uid))));
 
   await seed({ [`institutions/${uid}`]: { id: uid, empanelmentStatus: 'empanelled' } });
   const empanelledDb = roleContext(uid, 'institution').firestore();
@@ -373,4 +377,11 @@ test('employer opportunity reads are blocked until the student explicitly consen
   await assertSucceeds(getDoc(doc(employerDb, 'opportunities', 'opportunity-pre-consent')));
   const visible = await assertSucceeds(getDocs(query(collection(employerDb, 'opportunities'), where('employerId', '==', uid))));
   assert.equal(visible.size, 1);
+
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'students', 'student-opportunity-boundary'), {
+      campaignConsents: { 'campaign-opp': { status: 'denied', employerId: uid } },
+    });
+  });
+  await assertFails(getDoc(doc(employerDb, 'opportunities', 'opportunity-pre-consent')));
 });
