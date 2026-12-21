@@ -83,7 +83,7 @@ An AI-assisted adversarial review of PR #42 identified direct Firestore access p
 
 - Firestore student verification writes now require the caller's current institution profile to exist and have `empanelmentStatus == 'empanelled'`.
 - Institution reads of students, offers, campaigns, calls, and opportunities now require the same current empanelment state. Missing, pending, and rejected profiles fail closed.
-- Employer reads of candidate profiles and offers now require the employer profile to exist and have `verificationStatus == 'verified'`. Candidate profile reads additionally require current campaign-specific approved consent bound to that employer.
+- Employer reads of candidate profiles and offers now require the employer profile to exist and have `verificationStatus == 'verified'`, plus current campaign-specific approved consent bound to that employer.
 - Employer reads of opportunities require a current approved campaign consent record, a matching employer ID, an explicit opportunity `consentedAt` marker, and a non-declined recruitment stage.
 - `SUBMIT_CONSENT` now atomically updates the student's campaign consent record, the opportunity state, and the campaign funnel. Employer and institution recruitment transitions that disclose or progress a candidate require current campaign consent.
 - Candidate-identifying opportunity records are no longer copied into the employer-readable campaign `candidateOpportunities` array. Campaign reads by employers and institutions fail closed while that legacy field exists.
