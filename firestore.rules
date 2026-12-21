@@ -7,6 +7,20 @@ service cloud.firestore {
     function getUserRole() { return hasUserRecord() ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', null) : request.auth.token.get('role', null); }
     function hasRole(role) { return isAuthenticated() && getUserRole() == role; }
     function isSuperAdmin() { return hasUserRecord() && getUserRole() == 'super_admin'; }
+    function isVerifiedEmployer() {
+      return hasRole('employer')
+        && exists(/databases/$(database)/documents/employers/$(request.auth.uid))
+        && get(/databases/$(database)/documents/employers/$(request.auth.uid)).data.get('verificationStatus', null) == 'verified';
+    }
+    function isEmpanelledInstitution() {
+      return hasRole('institution')
+        && exists(/databases/$(database)/documents/institutions/$(request.auth.uid))
+        && get(/databases/$(database)/documents/institutions/$(request.auth.uid)).data.get('empanelmentStatus', null) == 'empanelled';
+    }
+    function hasEmployerVisibleOpportunityConsent() {
+      return resource.data.get('consentedAt', null) != null
+        && resource.data.get('stage', 'invited') in ['assessment_pending', 'assessment_completed', 'shortlisted', 'interviewing', 'offered', 'accepted', 'joined'];
+    }
     match /users/{userId} {
       allow read: if isOwner(userId) || isSuperAdmin();
       allow create: if isOwner(userId) && request.resource.data.role in ['student', 'institution', 'employer'];
@@ -26,7 +40,7 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
     match /students/{studentId} {
-      allow read: if isOwner(studentId) || isSuperAdmin() || (hasRole('institution') && resource.data.institutionId == request.auth.uid);
+      allow read: if isOwner(studentId) || isSuperAdmin() || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid);
       allow create: if isOwner(studentId) && hasRole('student') && !request.resource.data.keys().hasAny(['id', 'platformVerificationStatus', 'institutionVerificationStatus', 'verificationNotes', 'campaignConsents', 'consentAuditTrail', 'evidenceIds', 'placementStatus', 'placedCompany', 'placedSalaryLPA']);
       allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'platformVerificationStatus', 'institutionVerificationStatus', 'verificationNotes', 'campaignConsents', 'consentAuditTrail', 'evidenceIds', 'placementStatus', 'placedCompany', 'placedSalaryLPA']) && (isSuperAdmin() || (isOwner(studentId) && hasRole('student'))) || (hasRole('institution') && resource.data.institutionId == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['institutionVerificationStatus', 'verificationNotes', 'updatedAt']));
       allow delete: if isSuperAdmin();
@@ -36,11 +50,11 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /offers/{offerId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (hasRole('student') && resource.data.studentId == request.auth.uid) || (hasRole('institution') && resource.data.institutionId == request.auth.uid);
+      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (hasRole('student') && resource.data.studentId == request.auth.uid) || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid);
       allow create, update, delete: if false;
     }
     match /candidateProfiles/{profileId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid && get(/databases/$(database)/documents/students/$(resource.data.studentId)).data.campaignConsents[resource.data.campaignId].status == 'approved' && get(/databases/$(database)/documents/students/$(resource.data.studentId)).data.campaignConsents[resource.data.campaignId].employerId == resource.data.employerId) || (hasRole('student') && resource.data.studentId == request.auth.uid);
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid && get(/databases/$(database)/documents/students/$(resource.data.studentId)).data.campaignConsents[resource.data.campaignId].status == 'approved' && get(/databases/$(database)/documents/students/$(resource.data.studentId)).data.campaignConsents[resource.data.campaignId].employerId == resource.data.employerId) || (hasRole('student') && resource.data.studentId == request.auth.uid);
       allow create, update, delete: if isSuperAdmin();
     }
     match /auditEvents/{eventId} {
@@ -52,15 +66,15 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /campaigns/{campaignId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (hasRole('institution') && resource.data.targetedInstitutionIds.hasAny([request.auth.uid]));
+      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (isEmpanelledInstitution() && resource.data.targetedInstitutionIds.hasAny([request.auth.uid]));
       allow create, update, delete: if false;
     }
     match /calls/{callId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (hasRole('institution') && resource.data.institutionId == request.auth.uid);
+      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid);
       allow create, update, delete: if false;
     }
     match /opportunities/{opportunityId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (hasRole('student') && resource.data.studentId == request.auth.uid) || (hasRole('institution') && resource.data.institutionId == request.auth.uid);
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid && hasEmployerVisibleOpportunityConsent()) || (hasRole('student') && resource.data.studentId == request.auth.uid) || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid);
       allow create, update, delete: if false;
     }
 
