@@ -30,6 +30,39 @@ test("Firebase Express middleware accepts a valid account and attaches verified 
   assert.equal(h.state.idToken, token);
 });
 
+test("Firebase Express middleware rejects disabled accounts", async () => {
+  const h = harness();
+  const middleware = createFirebaseIdTokenMiddleware({
+    getApiKey: () => "test-key",
+    fetcher: async () => new Response(JSON.stringify({ users: [{ localId: "user-disabled", validSince: "1700", disabled: true }] }), { status: 200 }),
+  });
+  await middleware(h.req, h.res, h.next);
+  assert.equal(h.state.status, 401);
+  assert.equal(h.state.nextCalls, 0);
+});
+
+test("Firebase Express middleware rejects tokens authenticated before the revocation boundary", async () => {
+  const h = harness();
+  const middleware = createFirebaseIdTokenMiddleware({
+    getApiKey: () => "test-key",
+    fetcher: async () => new Response(JSON.stringify({ users: [{ localId: "user-revoked", validSince: "1701", disabled: false }] }), { status: 200 }),
+  });
+  await middleware(h.req, h.res, h.next);
+  assert.equal(h.state.status, 401);
+  assert.equal(h.state.nextCalls, 0);
+});
+
+test("Firebase Express middleware fails closed when Firebase omits revocation metadata", async () => {
+  const h = harness();
+  const middleware = createFirebaseIdTokenMiddleware({
+    getApiKey: () => "test-key",
+    fetcher: async () => new Response(JSON.stringify({ users: [{ localId: "user-metadata-missing" }] }), { status: 200 }),
+  });
+  await middleware(h.req, h.res, h.next);
+  assert.equal(h.state.status, 401);
+  assert.equal(h.state.nextCalls, 0);
+});
+
 test("Firebase Express middleware rejects invalid credentials with 401", async () => {
   const h = harness();
   const middleware = createFirebaseIdTokenMiddleware({ getApiKey: () => "test-key", fetcher: async () => new Response("{}", { status: 400 }) });
