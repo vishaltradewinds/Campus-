@@ -243,7 +243,7 @@ export const EmployerPortal: React.FC = () => {
 
   const handleSubmitAssessmentReview = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!assessmentReviewCandidate || !assessmentReviewDecision || assessmentReviewNotes.trim().length < 10) {
+    if (!assessmentReviewCandidate || !assessmentSubmission || assessmentSubmissionLoading || !assessmentReviewDecision || assessmentReviewNotes.trim().length < 10) {
       setAssessmentReviewError('Select a pass/fail decision and provide meaningful review notes.');
       return;
     }
@@ -1445,7 +1445,7 @@ export const EmployerPortal: React.FC = () => {
               {assessmentReviewError && <div role="alert" className="p-2 border border-red-300 bg-red-50 text-red-700 text-xs">{assessmentReviewError}</div>}
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
                 <button type="button" onClick={() => setAssessmentReviewCandidate(null)} className="px-3 py-2 border border-slate-300 text-xs font-mono uppercase">Cancel</button>
-                <button type="submit" className="px-4 py-2 bg-indigo-600 text-white text-xs font-mono font-bold uppercase">Save human review</button>
+                <button type="submit" disabled={!assessmentSubmission || assessmentSubmissionLoading || !assessmentReviewDecision || assessmentReviewNotes.trim().length < 10} className="px-4 py-2 bg-indigo-600 text-white text-xs font-mono font-bold uppercase disabled:opacity-50 disabled:cursor-not-allowed">Save human review</button>
               </div>
             </form>
           </div>
