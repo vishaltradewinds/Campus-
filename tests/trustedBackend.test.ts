@@ -157,7 +157,7 @@ test('ADVANCE_CANDIDATE_STAGE counts a stage only once per opportunity', async (
     'users/stu-1': { role: 'student' },
     'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'offered', offerRecordId: 'offer-count-1', funnelCountedStages: {} },
     'offers/offer-count-1': { id: 'offer-count-1', opportunityId: 'opp-1', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 9, status: 'issued' },
-    'campaigns/camp-1': { id: 'camp-1', funnel: { offersMade: 1, offersAccepted: 0 }, requirement: {} },
+    'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1', funnel: { offersMade: 1, offersAccepted: 0 }, requirement: {} },
     'students/stu-1': { placementStatus: 'in_process', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
   });
   const first = await backend.executeRecruitmentTransition({ actorUid: 'stu-1', requestId: 'stage-001', action: 'ADVANCE_CANDIDATE_STAGE', payload: { opportunityId: 'opp-1', nextStage: 'accepted' } });
@@ -171,7 +171,7 @@ test('candidate stage transitions reject illegal jumps and require role-appropri
   installMock({
     'users/emp-1': { role: 'employer' },
     'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'invited' },
-    'campaigns/camp-1': { id: 'camp-1', funnel: {} },
+    'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1', funnel: {} },
   });
   await assert.rejects(
     () => backend.executeRecruitmentTransition({
@@ -194,7 +194,7 @@ test('joining is the placement outcome; accepting an offer does not mark the stu
     'users/stu-1': { role: 'student' },
     'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'offered', offerRecordId: 'offer-accept-1' },
     'offers/offer-accept-1': { id: 'offer-accept-1', opportunityId: 'opp-1', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 8, status: 'issued' },
-    'campaigns/camp-1': { id: 'camp-1', funnel: {} },
+    'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1', funnel: {} },
     'students/stu-1': { placementStatus: 'in_process', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
   });
   const result = await backend.executeRecruitmentTransition({
@@ -236,7 +236,7 @@ test('canonical recruitment transition matrix accepts every permitted edge', asy
         ...(actorUid.startsWith('stu-') ? {} : { consentedAt: '2026-12-21T12:00:00.000Z' }),
         ...(['accepted','joined'].includes(payload.nextStage) ? { offerRecordId: 'offer-matrix' } : {}),
       },
-      'campaigns/camp-1': { id: 'camp-1', funnel: {} },
+      'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1', funnel: {} },
       ...(actorUid.startsWith('stu-') ? {} : { 'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } } }),
       ...(['accepted','joined'].includes(payload.nextStage) ? {
         ...(payload.nextStage === 'joined' ? { 'students/stu-1': { placementStatus: 'in_process', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } } } : {}),
@@ -434,7 +434,7 @@ test('joined outcome creates an idempotent five-percent success fee', async () =
     'users/emp-1': { role: 'employer' },
     'opportunities/opp-fee': { id: 'opp-fee', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', consentedAt: '2026-12-21T12:00:00.000Z', stage: 'accepted', employerName: 'Employer', salaryLPA: 7, offerRecordId: 'offer-fee' },
     'offers/offer-fee': { id: 'offer-fee', opportunityId: 'opp-fee', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 10, status: 'accepted' },
-    'campaigns/camp-1': { id: 'camp-1', funnel: {} },
+    'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1', funnel: {} },
     'students/stu-1': { placementStatus: 'in_process', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
   });
   await backend.executeRecruitmentTransition({
@@ -459,7 +459,7 @@ test('joining fails closed without a matching accepted offer and does not create
     'users/emp-1': { role: 'employer' },
     'opportunities/opp-no-offer': { id: 'opp-no-offer', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', consentedAt: '2026-12-21T12:00:00.000Z', stage: 'accepted', offerRecordId: 'offer-not-accepted' },
     'offers/offer-not-accepted': { id: 'offer-not-accepted', opportunityId: 'opp-no-offer', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 10, status: 'issued' },
-    'campaigns/camp-1': { id: 'camp-1', funnel: {} },
+    'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1', funnel: {} },
     'students/stu-1': { placementStatus: 'in_process', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
   });
   await assert.rejects(() => backend.executeRecruitmentTransition({
@@ -475,7 +475,7 @@ test('joining fails closed when a legacy success fee does not match the accepted
     'opportunities/opp-legacy-fee': { id: 'opp-legacy-fee', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', consentedAt: '2026-12-21T12:00:00.000Z', stage: 'accepted', offerRecordId: 'offer-legacy-fee' },
     'offers/offer-legacy-fee': { id: 'offer-legacy-fee', opportunityId: 'opp-legacy-fee', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 10, status: 'accepted' },
     'successFees/be13b4a9d27f720422d0731831e078cf0b10c5d70e1f35519fcc963c8d827fa8': { id: 'legacy-fee-id', compensationMinor: 1000000, feeRateBps: 500, feeAmountMinor: 50000, currency: 'INR' },
-    'campaigns/camp-1': { id: 'camp-1', funnel: {} },
+    'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1', funnel: {} },
     'students/stu-1': { placementStatus: 'in_process', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
   });
   await assert.rejects(() => backend.executeRecruitmentTransition({
