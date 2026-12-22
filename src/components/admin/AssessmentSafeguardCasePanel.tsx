@@ -3,12 +3,15 @@ import { AlertTriangle, CheckCircle2, Clock, ShieldCheck } from "lucide-react";
 import { useTalentNetwork } from "../../context/TalentNetworkContext";
 
 export const AssessmentSafeguardCasePanel: React.FC = () => {
-  const { assessmentSafeguardCases, resolveAssessmentAppeal, resolveAssessmentAccommodation } = useTalentNetwork();
+  const { assessmentSafeguardCases, resolveAssessmentAppeal, resolveAssessmentAccommodation, reviewCalibrationExamples } = useTalentNetwork();
   const [selectedId, setSelectedId] = useState("");
   const [outcome, setOutcome] = useState("");
   const [rationale, setRationale] = useState("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [calibrationSessionId, setCalibrationSessionId] = useState("");
+  const [exampleReviewLines, setExampleReviewLines] = useState("");
+  const [calibrationBusy, setCalibrationBusy] = useState(false);
   const cases = useMemo(() => [...assessmentSafeguardCases].sort((a, b) => String(b.submittedAt || "").localeCompare(String(a.submittedAt || ""))), [assessmentSafeguardCases]);
   const selected = cases.find(item => item.id === selectedId) || null;
   const pending = cases.filter(item => item.status === "submitted");
@@ -31,10 +34,37 @@ export const AssessmentSafeguardCasePanel: React.FC = () => {
     finally { setBusy(false); }
   };
 
+  const submitCalibrationReview = async () => {
+    const lines = exampleReviewLines.split("\n").map(line => line.trim()).filter(Boolean);
+    const exampleReviews = lines.map(line => {
+      const [exampleRef, decision, ...noteParts] = line.split("|");
+      return { exampleRef: exampleRef?.trim() || "", decision: decision?.trim() as "accepted" | "rework_required", notes: noteParts.join("|").trim() };
+    });
+    if (!calibrationSessionId.trim() || !exampleReviews.length || exampleReviews.some(item => !item.exampleRef || !["accepted", "rework_required"].includes(item.decision) || item.notes.length < 20)) {
+      setFeedback("Enter the session ID and one line per published example: reference|accepted or rework_required|at least 20 characters of review notes.");
+      return;
+    }
+    setCalibrationBusy(true); setFeedback("");
+    try {
+      await reviewCalibrationExamples(calibrationSessionId.trim(), exampleReviews);
+      setFeedback("Shared-example quality review recorded. Candidate reviews remain blocked unless every example is accepted.");
+      setCalibrationSessionId(""); setExampleReviewLines("");
+    } catch (error: any) { setFeedback(error?.message || "Calibration example review could not be recorded."); }
+    finally { setCalibrationBusy(false); }
+  };
+
   return <section className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
       <div><h2 className="text-lg font-black uppercase text-slate-900">Assessment safeguards</h2><p className="text-xs text-slate-500">Restricted accommodation and appeal case handling · super-admin only</p></div>
       <div className="flex gap-3 text-xs font-mono"><span className="text-amber-700">{pending.length} pending</span><span className="text-slate-500">{cases.length} total</span></div>
+    </div>
+    <div className="border border-slate-200 bg-white p-5 space-y-3">
+      <div className="text-xs font-bold uppercase text-slate-900">Calibration shared-example quality review</div>
+      <p className="text-xs text-slate-600">A super administrator records a one-time review for every example reference attached to a published calibration session. References must exactly match the immutable published session.</p>
+      <input value={calibrationSessionId} onChange={e => setCalibrationSessionId(e.target.value)} placeholder="Published calibration session ID" className="w-full border border-slate-300 p-2 text-sm" />
+      <textarea value={exampleReviewLines} onChange={e => setExampleReviewLines(e.target.value)} rows={5} placeholder={"One example per line: example-reference|accepted|Reasoned quality review notes of at least 20 characters\nexample-reference-2|rework_required|Describe what needs correction and why"} className="w-full border border-slate-300 p-2 text-xs font-mono" />
+      <p className="text-[10px] text-slate-500">The backend verifies the complete reference set against the published session and locks the quality-review record. A rework-required result blocks assessment reviews using this session. This workflow records administrator review; it does not independently prove example provenance or pedagogical validity.</p>
+      <button type="button" disabled={calibrationBusy || !calibrationSessionId.trim() || !exampleReviewLines.trim()} onClick={submitCalibrationReview} className="px-4 py-2 bg-indigo-600 text-white text-xs font-bold uppercase disabled:opacity-40">{calibrationBusy ? "Submitting…" : "Record example quality review"}</button>
     </div>
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
       <div className="space-y-2">
