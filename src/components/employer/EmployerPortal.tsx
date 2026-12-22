@@ -95,7 +95,7 @@ export const EmployerPortal: React.FC = () => {
   const [assessmentReviewNotes, setAssessmentReviewNotes] = useState('');
   const [assessmentConflictDeclaration, setAssessmentConflictDeclaration] = useState<'unanswered' | 'none' | 'conflict'>('unanswered');
   const [assessmentCalibrationAcknowledged, setAssessmentCalibrationAcknowledged] = useState(false);
-  const [assessmentCalibrationSessionId, setAssessmentCalibrationReference] = useState('');
+  const [assessmentCalibrationSessionId, setAssessmentCalibrationSessionId] = useState('');
   const [assessmentReviewError, setAssessmentReviewError] = useState<string | null>(null);
   const [assessmentSubmission, setAssessmentSubmission] = useState<{ templateId: string; rubricSnapshot?: { version: string; title: string; criteria: Array<{ id: string; label: string; weight: number; anchors: { 1: string; 3: string; 5: string } }> } | null; responseText: string; submittedAt: string; responseHash: string } | null>(null);
   const [assessmentSubmissionLoading, setAssessmentSubmissionLoading] = useState(false);
@@ -228,7 +228,7 @@ export const EmployerPortal: React.FC = () => {
     setAssessmentReviewNotes('');
     setAssessmentConflictDeclaration('unanswered');
     setAssessmentCalibrationAcknowledged(false);
-    setAssessmentCalibrationReference('');
+    setAssessmentCalibrationSessionId('');
     setAssessmentReviewError(null);
     setAssessmentSubmission(null);
     setAssessmentSubmissionLoading(true);
@@ -252,7 +252,7 @@ export const EmployerPortal: React.FC = () => {
 
   const handleSubmitAssessmentReview = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!assessmentReviewCandidate || !assessmentSubmission?.rubricSnapshot || assessmentSubmissionLoading || !assessmentReviewDecision || assessmentReviewNotes.trim().length < 10 || assessmentConflictDeclaration !== 'none' || !assessmentCalibrationAcknowledged || assessmentCalibrationReference.trim().length < 8) {
+    if (!assessmentReviewCandidate || !assessmentSubmission?.rubricSnapshot || assessmentSubmissionLoading || !assessmentReviewDecision || assessmentReviewNotes.trim().length < 10 || assessmentConflictDeclaration !== 'none' || !assessmentCalibrationAcknowledged || assessmentCalibrationSessionId.trim().length < 8) {
       setAssessmentReviewError('A published rubric, pass/fail decision and meaningful review notes are required.');
       return;
     }
@@ -266,7 +266,7 @@ export const EmployerPortal: React.FC = () => {
       return;
     }
     try {
-      await reviewCandidateAssessment(assessmentReviewCandidate.opportunity.id, criterionScores, assessmentReviewDecision, assessmentReviewNotes.trim(), 'none', assessmentCalibrationAcknowledged, assessmentCalibrationReference.trim());
+      await reviewCandidateAssessment(assessmentReviewCandidate.opportunity.id, criterionScores, assessmentReviewDecision, assessmentReviewNotes.trim(), 'none', assessmentCalibrationAcknowledged, assessmentCalibrationSessionId.trim());
       setAssessmentReviewCandidate(null);
       setCallSuccessMessage(assessmentReviewDecision === 'pass' ? 'Assessment review passed. The candidate is now eligible for shortlisting.' : 'Assessment review recorded as not passed.');
     } catch (error) {
@@ -1511,7 +1511,7 @@ export const EmployerPortal: React.FC = () => {
                 <span>I acknowledge that I have completed reviewer calibration applicable to this rubric version. This is a reviewer attestation; evidence has not been independently verified by the platform.</span>
               </label>
               <label className="block text-xs font-mono font-bold">Calibration session reference
-                <input value={assessmentCalibrationReference} onChange={(event) => setAssessmentCalibrationReference(event.target.value)} minLength={8} maxLength={128} required placeholder="Enter the published calibration session ID" className="w-full mt-1 p-2 border border-slate-300 bg-white text-xs" />
+                <input value={assessmentCalibrationSessionId} onChange={(event) => setAssessmentCalibrationSessionId(event.target.value)} minLength={8} maxLength={128} required placeholder="Enter the published calibration session ID" className="w-full mt-1 p-2 border border-slate-300 bg-white text-xs" />
               </label>
               <label className="block text-xs font-mono font-bold">Review notes
                 <textarea value={assessmentReviewNotes} onChange={(e) => setAssessmentReviewNotes(e.target.value)} minLength={10} maxLength={2000} rows={4} required placeholder="Record evidence-based observations against the assessment criteria..." className="w-full mt-1 p-2 border border-slate-300 bg-white text-xs" />
@@ -1519,7 +1519,7 @@ export const EmployerPortal: React.FC = () => {
               {assessmentReviewError && <div role="alert" className="p-2 border border-red-300 bg-red-50 text-red-700 text-xs">{assessmentReviewError}</div>}
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
                 <button type="button" onClick={() => setAssessmentReviewCandidate(null)} className="px-3 py-2 border border-slate-300 text-xs font-mono uppercase">Cancel</button>
-                <button type="submit" disabled={!assessmentSubmission?.rubricSnapshot || assessmentSubmissionLoading || !assessmentReviewDecision || assessmentReviewNotes.trim().length < 10 || assessmentConflictDeclaration !== 'none' || !assessmentCalibrationAcknowledged || assessmentCalibrationReference.trim().length < 8 || assessmentSubmission.rubricSnapshot.criteria.some((criterion) => (assessmentCriterionScores[criterion.id]?.score || 0) < 1 || (assessmentCriterionScores[criterion.id]?.evidenceNotes || '').trim().length < 10)} className="px-4 py-2 bg-indigo-600 text-white text-xs font-mono font-bold uppercase disabled:opacity-50 disabled:cursor-not-allowed">Save human review</button>
+                <button type="submit" disabled={!assessmentSubmission?.rubricSnapshot || assessmentSubmissionLoading || !assessmentReviewDecision || assessmentReviewNotes.trim().length < 10 || assessmentConflictDeclaration !== 'none' || !assessmentCalibrationAcknowledged || assessmentCalibrationSessionId.trim().length < 8 || assessmentSubmission.rubricSnapshot.criteria.some((criterion) => (assessmentCriterionScores[criterion.id]?.score || 0) < 1 || (assessmentCriterionScores[criterion.id]?.evidenceNotes || '').trim().length < 10)} className="px-4 py-2 bg-indigo-600 text-white text-xs font-mono font-bold uppercase disabled:opacity-50 disabled:cursor-not-allowed">Save human review</button>
               </div>
             </form>
           </div>
