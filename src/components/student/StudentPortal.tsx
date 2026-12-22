@@ -146,6 +146,7 @@ export const StudentPortal: React.FC = () => {
   const {
     currentStudent,
     studentOpportunities,
+    assessmentSafeguardReceipts,
     advanceCandidateStage,
     submitAssessmentSafeguardRequest,
     updateStudentAvailability,
@@ -596,6 +597,7 @@ export const StudentPortal: React.FC = () => {
                           {opp.assessmentAccommodationStatus === 'submitted' && <span className="text-xs font-mono text-indigo-700">Accommodation request · awaiting response</span>}
                           {opp.assessmentAccommodationStatus === 'resolved' && <span className="text-xs font-mono text-slate-600">Accommodation response · {opp.assessmentAccommodationOutcome?.replace(/_/g, ' ')}</span>}
                           {opp.assessmentAppealStatus === 'resolved' && <span className="text-xs font-mono text-slate-600">Appeal resolved · {opp.assessmentAppealOutcome?.replace(/_/g, ' ')}</span>}
+                          {assessmentSafeguardReceipts.filter(receipt => receipt.opportunityId === opp.id).map(receipt => <div key={receipt.id} className="mt-2 p-3 border border-indigo-200 bg-indigo-50 text-left"><div className="text-[10px] font-mono font-bold uppercase text-indigo-700">{receipt.requestType} resolution · {receipt.outcome.replace(/_/g, ' ')}</div><p className="mt-1 text-xs text-slate-800 whitespace-pre-wrap">{receipt.rationale}</p><div className="mt-1 text-[10px] text-slate-500">Resolved {new Date(receipt.resolvedAt).toLocaleString()}</div></div>)}
 
                           {isOffered && (
                             <button
