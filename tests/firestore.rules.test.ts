@@ -476,6 +476,23 @@ test('assessment safeguard cases are readable only by the subject candidate and 
   await assertFails(setDoc(doc(studentDb, 'assessmentSafeguardCases', 'forged-case'), { studentId: 'student-case-owner' }));
 });
 
+test('assessment safeguard resolution receipts are readable only by their subject candidate', async () => {
+  await seed({
+    'assessmentSafeguardCandidateReceipts/receipt-owner-001': { id: 'receipt-owner-001', studentId: 'student-receipt-owner', opportunityId: 'opportunity-receipt-owner', requestType: 'appeal', outcome: 'upheld', rationale: 'The decision was independently reviewed.', resolvedAt: '2026-12-22T00:00:00.000Z' },
+  });
+  const ownerDb = roleContext('student-receipt-owner', 'student').firestore();
+  const otherDb = roleContext('student-receipt-other', 'student').firestore();
+  const employerDb = roleContext('receipt-employer', 'employer').firestore();
+  const adminDb = roleContext('receipt-admin', 'super_admin').firestore();
+  await assertSucceeds(getDoc(doc(ownerDb, 'assessmentSafeguardCandidateReceipts', 'receipt-owner-001')));
+  const owned = await assertSucceeds(getDocs(query(collection(ownerDb, 'assessmentSafeguardCandidateReceipts'), where('studentId', '==', 'student-receipt-owner'))));
+  assert.equal(owned.size, 1);
+  await assertFails(getDoc(doc(otherDb, 'assessmentSafeguardCandidateReceipts', 'receipt-owner-001')));
+  await assertFails(getDoc(doc(employerDb, 'assessmentSafeguardCandidateReceipts', 'receipt-owner-001')));
+  await assertFails(getDoc(doc(adminDb, 'assessmentSafeguardCandidateReceipts', 'receipt-owner-001')));
+  await assertFails(setDoc(doc(ownerDb, 'assessmentSafeguardCandidateReceipts', 'forged-receipt'), { studentId: 'student-receipt-owner' }));
+});
+
 test('calibration sessions are readable only by verified listed employer participants and super admins', async () => {
   await seed({
     'assessmentCalibrationSessions/calibration-privacy-001': { id: 'calibration-privacy-001', participantUids: ['calibration-participant'], status: 'published' },
