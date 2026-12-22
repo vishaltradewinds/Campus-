@@ -593,7 +593,7 @@ export const StudentPortal: React.FC = () => {
                             </button>
                           )}
                           {opp.assessmentAppealStatus === 'submitted' && <span className="text-xs font-mono text-amber-700">Appeal submitted · awaiting independent review</span>}
-                          {opp.assessmentAppealStatus === 'resolved' && <span className="text-xs font-mono text-slate-600">Appeal resolved · {opp.assessmentAppealOutcome?.replaceAll('_', ' ')}</span>}
+                          {opp.assessmentAppealStatus === 'resolved' && <span className="text-xs font-mono text-slate-600">Appeal resolved · {opp.assessmentAppealOutcome?.replace(/_/g, ' ')}</span>}
 
                           {isOffered && (
                             <button
