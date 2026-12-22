@@ -33,7 +33,7 @@ The operator must approve purpose-specific retention periods before collecting l
 
 ## 6. Current implementation gaps
 
-The current UI captures per-criterion 1–5 ratings with criterion-specific evidence notes, a server-computed weighted aggregate, and an explicit human pass/fail decision, alongside an interview scorecard with four 1–5 dimensions. The five published assessment templates have server-enforced immutable rubric versions and candidate-visible 1/3/5 scoring anchors. The source does not yet establish all of the following as implemented controls:
+The current UI captures per-criterion 1–5 ratings with criterion-specific evidence notes, a server-computed weighted aggregate, and an explicit human pass/fail decision, alongside an interview scorecard with four 1–5 dimensions. The five published assessment templates have server-enforced immutable rubric versions and candidate-visible 1/3/5 scoring anchors. The following additional controls remain open:
 
 - Versioned, candidate-visible rubric snapshots attached to each submission: **implemented in source** for the five published domain templates. The server validates the template ID and stores the exact versioned criteria, weights and 1/3/5 scoring anchors with the immutable submission; candidate and employer views render the published rubric.
 - Criterion-level anchored scoring in the assessment review record: **implemented in source**. Reviewers must submit a 1–5 rating and criterion-specific evidence note for every criterion in the immutable snapshot. The trusted backend rejects missing/invalid entries and computes the weighted 0–100 aggregate; the human reviewer still makes the explicit pass/fail decision.
