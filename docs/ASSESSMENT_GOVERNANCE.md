@@ -1,0 +1,49 @@
+# Assessment governance and reviewer operating standard
+
+**Status:** proposed control baseline; owner approval and implementation evidence pending  
+**Applies to:** candidate assessments, employer assessment reviews, interview scorecards, and assessment-related appeals.
+
+## 1. Governance ownership
+
+The product owner approves assessment purpose and candidate-facing disclosures. The hiring/employer owner approves role relevance and rubric content. The assessment operations owner maintains template versions, reviewer training, calibration, accommodations, and appeals. Security/privacy owners approve access, retention, deletion, and audit controls. No single technical administrator may silently change a rubric and retroactively apply it to an existing submission.
+
+## 2. Template and rubric requirements
+
+Every template must have a stable ID and version, owner, role/domain, intended competency, candidate instructions, expected effort, allowed resources, accessibility/accommodation route, publication date, and effective date. Rubrics must define observable criteria and weights totalling 100%. Each criterion must have anchored score descriptions; vague labels such as “culture fit” are not acceptable as standalone criteria. Replace culture-alignment scoring with job-related behaviours and evidence.
+
+The rubric shown at submission time is immutable for that submission. A later rubric revision applies only to new submissions unless the candidate is explicitly offered a fair re-assessment under the new version.
+
+## 3. Human review
+
+A reviewer must inspect the submitted response and applicable rubric before recording a result. The record should include reviewer identity, rubric/template version, criterion-level scores, evidence-linked notes, decision, and timestamp. A pass/fail decision must not be inferred from an aggregate score alone. AI-generated suggestions, if introduced, remain advisory and must disclose their limitations; they cannot create evidence, score candidates automatically, or make the final hiring decision.
+
+Reviewers must declare conflicts of interest. Calibration must use shared examples and record material disagreements. An unresolved disagreement is escalated to a designated adjudicator rather than silently averaged.
+
+## 4. Candidate safeguards
+
+Before submission, candidates must receive the assessment purpose, evaluation criteria, time expectations, permitted resources, access/retention information, and a route to request reasonable accommodation. Candidates must be able to report technical failure, misattribution, inaccessible content, or process irregularity without being penalized automatically.
+
+An appeal should identify the challenged process or rubric application, preserve the original decision, and be reviewed by a different reviewer where practicable. The appeal outcome and rationale are linked to the original record. The process does not promise a particular hiring outcome.
+
+## 5. Privacy, retention, and deletion
+
+Raw responses and reviewer notes are restricted personal data. Access must be limited to the candidate and currently authorized reviewers for the relevant opportunity and current consent, plus narrowly authorized administrators for documented operational purposes. Candidate response bodies must remain server-side and must not be copied into campaign-wide or broadly readable documents.
+
+The operator must approve purpose-specific retention periods before collecting live assessment responses. This repository does not prescribe an arbitrary number of days. Retention must account for recruitment purpose, legal obligations, appeals, disputes, backups, logs, and processor copies. At expiry or a valid deletion request, personal content is deleted or irreversibly anonymized as legally required; only minimum lawful audit evidence may remain. Deletion actions must be auditable without preserving the deleted response content in the audit log.
+
+## 6. Current implementation gaps
+
+The current UI captures a numeric score and pass/fail decision with free-text notes, and an interview scorecard with four 1–5 dimensions. The source does not yet establish all of the following as implemented controls:
+
+- Versioned, candidate-visible rubric snapshots attached to each submission.
+- Criterion-level anchored scoring in the assessment review record.
+- Reviewer calibration, conflict declarations, and adjudication workflow.
+- Candidate-facing accommodation and assessment appeal workflow.
+- Approved retention schedule and automated deletion/anonymization lifecycle.
+- Independent reviewer controls for appeals.
+
+These are explicit implementation and operational acceptance gaps. Do not claim standardized assessment validity, proctoring, automated verification, or psychometric validation.
+
+## 7. Release evidence required
+
+Before assessment outcomes are used as a formal hiring gate, retain approved rubric/template versions, candidate disclosure evidence, accessibility review, reviewer training/calibration evidence, conflict handling, appeal procedure, access-control qualification, retention/deletion schedule, and end-to-end tests proving consent revocation blocks subsequent response retrieval.
