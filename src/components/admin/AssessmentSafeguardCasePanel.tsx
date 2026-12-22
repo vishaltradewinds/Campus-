@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, Clock, ShieldCheck } from "lucide-react";
 import { useTalentNetwork } from "../../context/TalentNetworkContext";
 
 export const AssessmentSafeguardCasePanel: React.FC = () => {
-  const { assessmentSafeguardCases, resolveAssessmentAppeal, resolveAssessmentAccommodation, reviewCalibrationExamples } = useTalentNetwork();
+  const { assessmentSafeguardCases, resolveAssessmentAppeal, resolveAssessmentAccommodation, resolveAssessmentAccommodationDispute, reviewCalibrationExamples } = useTalentNetwork();
   const [selectedId, setSelectedId] = useState("");
   const [outcome, setOutcome] = useState("");
   const [rationale, setRationale] = useState("");
@@ -12,6 +12,9 @@ export const AssessmentSafeguardCasePanel: React.FC = () => {
   const [calibrationSessionId, setCalibrationSessionId] = useState("");
   const [exampleReviewLines, setExampleReviewLines] = useState("");
   const [calibrationBusy, setCalibrationBusy] = useState(false);
+  const [disputeOutcome, setDisputeOutcome] = useState<'delivery_confirmed' | 'remediation_required' | ''>('');
+  const [disputeRationale, setDisputeRationale] = useState('');
+  const [disputeBusy, setDisputeBusy] = useState(false);
   const cases = useMemo(() => [...assessmentSafeguardCases].sort((a, b) => String(b.submittedAt || "").localeCompare(String(a.submittedAt || ""))), [assessmentSafeguardCases]);
   const selected = cases.find(item => item.id === selectedId) || null;
   const pending = cases.filter(item => item.status === "submitted");
@@ -32,6 +35,21 @@ export const AssessmentSafeguardCasePanel: React.FC = () => {
       setSelectedId(""); setOutcome(""); setRationale("");
     } catch (error: any) { setFeedback(error?.message || "The resolution could not be submitted."); }
     finally { setBusy(false); }
+  };
+
+  const submitDisputeResolution = async () => {
+    if (!selected || selected.requestType !== 'accommodation' || selected.fulfilment?.status !== 'candidate_disputed' || selected.fulfilment.disputeResolution) return;
+    if (!disputeOutcome || disputeRationale.trim().length < 30 || disputeRationale.trim().length > 2000) {
+      setFeedback("Select an outcome and provide 30–2,000 characters of reasoned adjudication.");
+      return;
+    }
+    setDisputeBusy(true); setFeedback("");
+    try {
+      await resolveAssessmentAccommodationDispute(selected.id, disputeOutcome, disputeRationale.trim());
+      setFeedback("Accommodation dispute adjudication recorded. Candidate receipt will refresh from the authoritative record.");
+      setDisputeOutcome(""); setDisputeRationale("");
+    } catch (error: any) { setFeedback(error?.message || "Dispute adjudication could not be recorded."); }
+    finally { setDisputeBusy(false); }
   };
 
   const submitCalibrationReview = async () => {
@@ -85,7 +103,9 @@ export const AssessmentSafeguardCasePanel: React.FC = () => {
             <p className="text-xs text-slate-800 whitespace-pre-wrap">{selected.fulfilment.details}</p>
             <p className="text-[10px] text-slate-600">Employer attestation: {selected.fulfilment.employerUid} · {selected.fulfilment.reportedAt}</p>
             {selected.fulfilment.candidateResponse && <p className="text-xs text-slate-700">Candidate response: {selected.fulfilment.candidateResponse} · {selected.fulfilment.candidateNotes || "No additional note"}</p>}
+            {selected.fulfilment.disputeResolution && <div className="mt-2 border-t border-indigo-200 pt-2 space-y-1"><p className="text-xs font-bold text-indigo-900">Independent dispute outcome: {selected.fulfilment.disputeResolution.outcome.replace(/_/g, " ")}</p><p className="text-xs text-slate-800 whitespace-pre-wrap">{selected.fulfilment.disputeResolution.rationale}</p><p className="text-[10px] text-slate-600">Adjudicated by {selected.fulfilment.disputeResolution.adjudicatorUid} · {selected.fulfilment.disputeResolution.adjudicatedAt}</p></div>}
           </div>}
+          {selected.fulfilment.status === "candidate_disputed" && !selected.fulfilment.disputeResolution && <div className="border border-amber-300 bg-amber-50 p-3 space-y-2"><div className="text-xs font-bold uppercase text-amber-900">Candidate dispute requires independent follow-up</div><label className="block text-xs font-bold text-slate-700">Adjudication outcome<select value={disputeOutcome} onChange={e => setDisputeOutcome(e.target.value as 'delivery_confirmed' | 'remediation_required' | '')} className="mt-1 w-full border border-slate-300 bg-white p-2 text-sm"><option value="">Select outcome</option><option value="delivery_confirmed">Delivery confirmed after review</option><option value="remediation_required">Remediation required</option></select></label><label className="block text-xs font-bold text-slate-700">Reasoned adjudication<textarea value={disputeRationale} onChange={e => setDisputeRationale(e.target.value)} rows={4} maxLength={2000} placeholder="Record the evidence considered, finding, and next steps." className="mt-1 w-full border border-slate-300 p-2 text-sm" /></label><p className="text-[10px] text-slate-600">30–2,000 characters. The original employer attestation and candidate dispute remain preserved.</p><button type="button" disabled={disputeBusy || !disputeOutcome || disputeRationale.trim().length < 30} onClick={submitDisputeResolution} className="px-3 py-2 bg-amber-700 text-white text-xs font-bold uppercase disabled:opacity-40">{disputeBusy ? "Submitting…" : "Record dispute adjudication"}</button></div>}
           {selected.status === "resolved" ? <div className="space-y-2"><div className="text-xs font-bold uppercase text-emerald-700 flex items-center gap-2"><CheckCircle2 className="w-4 h-4" />{selected.outcome?.replace(/_/g, " ")}</div><p className="text-sm text-slate-700 whitespace-pre-wrap">{selected.rationale}</p><p className="text-[10px] text-slate-500">Resolved {selected.resolvedAt || "—"} · {selected.resolvedBy || selected.adjudicatorUid || "administrator"}</p></div> : <>
             {selected.requestType === "appeal" && <div className="p-3 border border-amber-200 bg-amber-50 text-xs text-amber-900"><AlertTriangle className="inline w-4 h-4 mr-1" />Original reviewer: {selected.originalReviewerUid || "missing"}. Trusted backend rejects self-adjudication and missing reviewer identity.</div>}
             <label className="block text-xs font-bold uppercase text-slate-700">Outcome<select value={outcome} onChange={e => setOutcome(e.target.value)} className="mt-1 w-full border border-slate-300 p-2 bg-white text-sm"><option value="">Select outcome</option>{selected.requestType === "appeal" ? <><option value="upheld">Uphold original decision</option><option value="process_remediation_required">Process remediation required</option><option value="reassessment_offered">Reassessment offered</option></> : <><option value="approved">Approved</option><option value="alternative_offered">Alternative offered</option><option value="not_supported">Not supported</option></>}</select></label>
