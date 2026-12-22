@@ -81,6 +81,14 @@ service cloud.firestore {
       allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.participantUids.hasAny([request.auth.uid]));
       allow create, update, delete: if false;
     }
+    match /assessmentCalibrationAttendance/{attendanceId} {
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.participantUid == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+    match /assessmentCalibrationExampleReviews/{sessionId} {
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && exists(/databases/$(database)/documents/assessmentCalibrationSessions/$(sessionId)) && get(/databases/$(database)/documents/assessmentCalibrationSessions/$(sessionId)).data.participantUids.hasAny([request.auth.uid]));
+      allow create, update, delete: if false;
+    }
     match /assessmentSubmissions/{submissionId} {
       allow read, create, update, delete: if false;
     }
