@@ -1543,7 +1543,6 @@ test('calibration example review requires the exact complete reference set and r
 });
 
 test('approved accommodation delivery is employer-attested and candidate-confirmed', async () => {
-  const crypto = await import('node:crypto');
   const caseId = 'a'.repeat(64);
   const caseRecord = { id: caseId, requestType: 'accommodation', status: 'resolved', outcome: 'approved', opportunityId: 'opp-accommodation-delivery', studentId: 'stu-1', employerId: 'emp-1', rationale: 'The requested accessible format has been approved following review.' };
   const calls = installMock({
@@ -1555,13 +1554,16 @@ test('approved accommodation delivery is employer-attested and candidate-confirm
   const firstCommit = calls.find(call => call.url.includes(':commit')); assert.ok(firstCommit);
   const firstWrites = JSON.parse(String(firstCommit?.init?.body)).writes;
   assert.ok(firstWrites.some((write: any) => String(write.update?.name || '').endsWith(`/assessmentSafeguardCandidateReceipts/${caseId}`)));
-  installMock({
+  const candidateCalls = installMock({
     'users/stu-1': { role: 'student' },
     [`assessmentSafeguardCases/${caseId}`]: { ...caseRecord, fulfilment: { status: 'reported', employerUid: 'emp-1', details: 'Accessible assessment instructions and the approved alternative format were provided to the candidate.', reportedAt: '2026-12-22T00:00:00.000Z', attestationType: 'employer_delivery_attestation' } },
     'opportunities/opp-accommodation-delivery': { id: 'opp-accommodation-delivery', studentId: 'stu-1', employerId: 'emp-1', assessmentAccommodationCaseId: caseId },
   });
-  const candidateCalls = await backend.executeRecruitmentTransition({ actorUid: 'stu-1', requestId: 'accommodation-confirm-1', action: 'CONFIRM_ASSESSMENT_ACCOMMODATION_FULFILMENT', payload: { caseId, confirmed: true, notes: 'The alternative format was received and works as described.' } });
-  assert.equal(candidateCalls.replayed, false);
+  await backend.executeRecruitmentTransition({ actorUid: 'stu-1', requestId: 'accommodation-confirm-1', action: 'CONFIRM_ASSESSMENT_ACCOMMODATION_FULFILMENT', payload: { caseId, confirmed: true, notes: 'The alternative format was received and works as described.' } });
+  const candidateCommit = candidateCalls.find(call => call.url.includes(':commit')); assert.ok(candidateCommit);
+  const candidateWrites = JSON.parse(String(candidateCommit?.init?.body)).writes;
+  const candidateReceipt = candidateWrites.find((write: any) => String(write.update?.name || '').endsWith(`/assessmentSafeguardCandidateReceipts/${caseId}`));
+  assert.equal(candidateReceipt.update.fields.fulfilment.mapValue.fields.status.stringValue, 'candidate_confirmed');
 });
 
 test('candidate accommodation and appeal requests are bound to their own opportunity', async () => {
