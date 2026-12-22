@@ -742,7 +742,7 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     const sessionId=String(p.sessionId||''),templateId=String(p.templateId||''),version=String(p.rubricVersion||'');
     const exampleRefs=Array.isArray(p.sharedExampleRefs)?p.sharedExampleRefs:[];
     const participantUids=Array.isArray(p.participantUids)?Array.from(new Set(p.participantUids.filter((uid:any)=>typeof uid==='string'))) as string[]:[];
-    if(!RE.test(sessionId)||!templateId||!version||exampleRefs.length<1||exampleRefs.length>20||exampleRefs.some((ref:any)=>typeof ref!=='string'||ref.trim().length<8||ref.length>256)||!participantUids.length||participantUids.length>50)throw new Error('Calibration publication requires a valid session ID, rubric version, shared example references and 1–50 participants');
+    if(!RE.test(sessionId)||!templateId||!version||exampleRefs.length<1||exampleRefs.length>20||exampleRefs.some((ref:any)=>typeof ref!=='string'||ref.trim().length<8||ref.length>256)||new Set(exampleRefs).size!==exampleRefs.length||!participantUids.length||participantUids.length>50)throw new Error('Calibration publication requires a valid session ID, rubric version, shared example references and 1–50 participants');
     const rubric=getAssessmentRubric(templateId);
     if(rubric.version!==version)throw new Error('Calibration session rubric version does not match the published rubric');
     const sessionPath=nameOf('assessmentCalibrationSessions',sessionId);
@@ -768,7 +768,7 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     const sessionId=String(p.sessionId||'').trim(),reviews=Array.isArray(p.exampleReviews)?p.exampleReviews:[];
     if(!RE.test(sessionId))throw new Error('A valid calibration session ID is required');
     const session=await must('assessmentCalibrationSessions',sessionId);
-    if(session.status!=='published'||!Array.isArray(session.sharedExampleRefs)||reviews.length!==session.sharedExampleRefs.length)throw new Error('Every published shared example must receive an independent quality review');
+    if(session.status!=='published'||!Array.isArray(session.sharedExampleRefs)||new Set(session.sharedExampleRefs).size!==session.sharedExampleRefs.length||reviews.length!==session.sharedExampleRefs.length||new Set(reviews.map((item:any)=>item?.exampleRef)).size!==reviews.length)throw new Error('Every published shared example must receive an independent quality review');
     const normalized=session.sharedExampleRefs.map((ref:string)=>{
       const item=reviews.find((entry:any)=>entry?.exampleRef===ref),decision=String(item?.decision||''),notes=String(item?.notes||'').trim();
       if(!['accepted','rework_required'].includes(decision)||notes.length<20||notes.length>1000)throw new Error('Each shared example requires an accepted/rework decision and 20–1,000 characters of review notes');
