@@ -234,7 +234,8 @@ export const EmployerPortal: React.FC = () => {
       });
       if (!response.ok) throw new Error(`Assessment retrieval failed (${response.status})`);
       const result = await response.json();
-      setAssessmentSubmission(result.submission);\n      setAssessmentCriterionScores(Object.fromEntries((result.submission?.rubricSnapshot?.criteria || []).map((criterion: { id: string }) => [criterion.id, { score: 0, evidenceNotes: '' }])));
+      setAssessmentSubmission(result.submission);
+      setAssessmentCriterionScores(Object.fromEntries((result.submission?.rubricSnapshot?.criteria || []).map((criterion: { id: string }) => [criterion.id, { score: 0, evidenceNotes: '' }])));
     } catch (error) {
       console.error('Assessment submission retrieval failed', error);
       setAssessmentReviewError('The assessment response could not be retrieved. Confirm current candidate consent and retry.');
