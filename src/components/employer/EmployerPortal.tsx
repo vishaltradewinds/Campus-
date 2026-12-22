@@ -245,12 +245,21 @@ export const EmployerPortal: React.FC = () => {
 
   const handleSubmitAssessmentReview = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!assessmentReviewCandidate || !assessmentSubmission || assessmentSubmissionLoading || !assessmentReviewDecision || assessmentReviewNotes.trim().length < 10) {
-      setAssessmentReviewError('Select a pass/fail decision and provide meaningful review notes.');
+    if (!assessmentReviewCandidate || !assessmentSubmission?.rubricSnapshot || assessmentSubmissionLoading || !assessmentReviewDecision || assessmentReviewNotes.trim().length < 10) {
+      setAssessmentReviewError('A published rubric, pass/fail decision and meaningful review notes are required.');
+      return;
+    }
+    const criterionScores = assessmentSubmission.rubricSnapshot.criteria.map((criterion) => ({
+      criterionId: criterion.id,
+      score: assessmentCriterionScores[criterion.id]?.score || 0,
+      evidenceNotes: assessmentCriterionScores[criterion.id]?.evidenceNotes || '',
+    }));
+    if (criterionScores.some((entry) => entry.score < 1 || entry.score > 5 || entry.evidenceNotes.trim().length < 10)) {
+      setAssessmentReviewError('Score every criterion from 1 to 5 and record at least 10 characters of criterion-specific evidence.');
       return;
     }
     try {
-      await reviewCandidateAssessment(assessmentReviewCandidate.opportunity.id, assessmentReviewScore, assessmentReviewDecision, assessmentReviewNotes.trim());
+      await reviewCandidateAssessment(assessmentReviewCandidate.opportunity.id, criterionScores, assessmentReviewDecision, assessmentReviewNotes.trim());
       setAssessmentReviewCandidate(null);
       setCallSuccessMessage(assessmentReviewDecision === 'pass' ? 'Assessment review passed. The candidate is now eligible for shortlisting.' : 'Assessment review recorded as not passed.');
     } catch (error) {
