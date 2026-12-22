@@ -37,9 +37,9 @@ The current UI captures per-criterion 1–5 ratings with criterion-specific evid
 
 - Versioned, candidate-visible rubric snapshots attached to each submission: **implemented in source** for the five published domain templates. The server validates the template ID and stores the exact versioned criteria, weights and 1/3/5 scoring anchors with the immutable submission; candidate and employer views render the published rubric.
 - Criterion-level anchored scoring in the assessment review record: **implemented in source**. Reviewers must submit a 1–5 rating and criterion-specific evidence note for every criterion in the immutable snapshot. The trusted backend rejects missing/invalid entries and computes the weighted 0–100 aggregate; the human reviewer still makes the explicit pass/fail decision.
-- Calibration session attendance verification, shared-example quality review, and operational adjudication of calibration disagreements.
-- Accommodation request capture and trusted response recording are implemented; actual adjustment fulfilment and the dedicated admin handling UI remain open.
-- Candidate appeal submission and independent backend adjudication are implemented; dedicated admin case-management UI and candidate-facing resolution-rationale view remain open.
+- Calibration participant attendance self-attestation and super-admin quality review of every published shared-example reference are implemented. Review is blocked unless both controls pass for the exact rubric version. Attendance is not independently verified; example provenance/pedagogical validity and calibration disagreements still require operational review.
+- Accommodation request capture, trusted response recording, verified-employer delivery attestation, candidate confirmation/dispute, restricted super-admin case management, and candidate-only resolution receipts are implemented. Employer delivery remains an attestation rather than independent proof. Candidate-disputed delivery has a restricted super-admin adjudication workflow with a reasoned candidate-only receipt; real-world remediation execution remains an operational dependency.
+- Candidate appeal submission, independent backend adjudication, restricted super-admin case management, and candidate-facing resolution rationale are implemented in source.
 - Approved retention schedule and automated deletion/anonymization lifecycle.
 
 These are explicit implementation and operational acceptance gaps. Do not claim standardized assessment validity, proctoring, automated verification, or psychometric validation.
