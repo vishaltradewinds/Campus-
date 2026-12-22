@@ -458,3 +458,35 @@ test('pending, rejected, and missing employers cannot read their own requirement
   assert.equal(calls.size, 1);
 });
 
+
+
+test('assessment safeguard cases are readable only by the subject candidate and super admins', async () => {
+  await seed({
+    'assessmentSafeguardCases/case-privacy-001': { id: 'case-privacy-001', studentId: 'student-case-owner', employerId: 'employer-case-owner', requestType: 'appeal', status: 'submitted' },
+    'employers/employer-case-owner': { id: 'employer-case-owner', verificationStatus: 'verified' },
+  });
+  const studentDb = roleContext('student-case-owner', 'student').firestore();
+  const otherStudentDb = roleContext('student-case-other', 'student').firestore();
+  const employerDb = roleContext('employer-case-owner', 'employer').firestore();
+  const adminDb = roleContext('admin-case-owner', 'super_admin').firestore();
+  await assertSucceeds(getDoc(doc(studentDb, 'assessmentSafeguardCases', 'case-privacy-001')));
+  await assertFails(getDoc(doc(otherStudentDb, 'assessmentSafeguardCases', 'case-privacy-001')));
+  await assertFails(getDoc(doc(employerDb, 'assessmentSafeguardCases', 'case-privacy-001')));
+  await assertSucceeds(getDoc(doc(adminDb, 'assessmentSafeguardCases', 'case-privacy-001')));
+  await assertFails(setDoc(doc(studentDb, 'assessmentSafeguardCases', 'forged-case'), { studentId: 'student-case-owner' }));
+});
+
+test('calibration sessions are readable only by verified listed employer participants and super admins', async () => {
+  await seed({
+    'assessmentCalibrationSessions/calibration-privacy-001': { id: 'calibration-privacy-001', participantUids: ['calibration-participant'], status: 'published' },
+    'employers/calibration-participant': { id: 'calibration-participant', verificationStatus: 'verified' },
+    'employers/calibration-outsider': { id: 'calibration-outsider', verificationStatus: 'verified' },
+  });
+  const participantDb = roleContext('calibration-participant', 'employer').firestore();
+  const outsiderDb = roleContext('calibration-outsider', 'employer').firestore();
+  const adminDb = roleContext('calibration-admin', 'super_admin').firestore();
+  await assertSucceeds(getDoc(doc(participantDb, 'assessmentCalibrationSessions', 'calibration-privacy-001')));
+  await assertFails(getDoc(doc(outsiderDb, 'assessmentCalibrationSessions', 'calibration-privacy-001')));
+  await assertSucceeds(getDoc(doc(adminDb, 'assessmentCalibrationSessions', 'calibration-privacy-001')));
+  await assertFails(setDoc(doc(participantDb, 'assessmentCalibrationSessions', 'forged-calibration'), { participantUids: ['calibration-participant'] }));
+});
