@@ -422,3 +422,39 @@ test('employer opportunity reads are blocked until the student explicitly consen
   await assertFails(getDoc(doc(employerDb, 'opportunities', 'opportunity-pre-consent')));
   await assertFails(getDocs(query(collection(employerDb, 'opportunities'), where('employerId', '==', uid))));
 });
+
+test('pending, rejected, and missing employers cannot read their own requirements or calls', async () => {
+  const uid = 'employer-owned-read-boundary';
+  await seed({
+    [`requirements/requirement-owned-by-employer`]: { id: 'requirement-owned-by-employer', employerId: uid, title: 'Private draft requirement' },
+    [`calls/call-owned-by-employer`]: { id: 'call-owned-by-employer', employerId: uid, institutionId: 'institution-1', role: 'Engineer' },
+  });
+
+  for (const status of ['pending', 'rejected'] as const) {
+    await seed({ [`employers/${uid}`]: { id: uid, verificationStatus: status } });
+    const db = roleContext(uid, 'employer').firestore();
+    await assertFails(getDoc(doc(db, 'requirements', 'requirement-owned-by-employer')));
+    await assertFails(getDoc(doc(db, 'calls', 'call-owned-by-employer')));
+    await assertFails(getDocs(query(collection(db, 'requirements'), where('employerId', '==', uid))));
+    await assertFails(getDocs(query(collection(db, 'calls'), where('employerId', '==', uid))));
+  }
+
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await deleteDoc(doc(context.firestore(), 'employers', uid));
+  });
+  const missingDb = roleContext(uid, 'employer').firestore();
+  await assertFails(getDoc(doc(missingDb, 'requirements', 'requirement-owned-by-employer')));
+  await assertFails(getDoc(doc(missingDb, 'calls', 'call-owned-by-employer')));
+  await assertFails(getDocs(query(collection(missingDb, 'requirements'), where('employerId', '==', uid))));
+  await assertFails(getDocs(query(collection(missingDb, 'calls'), where('employerId', '==', uid))));
+
+  await seed({ [`employers/${uid}`]: { id: uid, verificationStatus: 'verified' } });
+  const verifiedDb = roleContext(uid, 'employer').firestore();
+  await assertSucceeds(getDoc(doc(verifiedDb, 'requirements', 'requirement-owned-by-employer')));
+  await assertSucceeds(getDoc(doc(verifiedDb, 'calls', 'call-owned-by-employer')));
+  const requirements = await assertSucceeds(getDocs(query(collection(verifiedDb, 'requirements'), where('employerId', '==', uid))));
+  const calls = await assertSucceeds(getDocs(query(collection(verifiedDb, 'calls'), where('employerId', '==', uid))));
+  assert.equal(requirements.size, 1);
+  assert.equal(calls.size, 1);
+});
+
