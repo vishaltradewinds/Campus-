@@ -83,8 +83,8 @@ export const EmployerPortal: React.FC = () => {
     technicalRigor: 0,
     problemSolving: 0,
     communication: 0,
-    cultureAlignment: 0,
-    recommendation: '' as '' | 'strong_hire' | 'hire' | 'borderline' | 'no_hire',
+    roleSpecificJudgment: 0,
+    recommendation: '' as '' | 'strong_hire' | 'hire' | 'no_hire',
     notes: '',
   });
   const [scorecardSuccessToast, setScorecardSuccessToast] = useState<string | null>(null);
@@ -271,7 +271,7 @@ export const EmployerPortal: React.FC = () => {
       technicalRigor: 0,
       problemSolving: 0,
       communication: 0,
-      cultureAlignment: 0,
+      roleSpecificJudgment: 0,
       recommendation: '',
       notes: '',
     });
@@ -279,7 +279,7 @@ export const EmployerPortal: React.FC = () => {
 
   const handleSubmitScorecard = async () => {
     if (!activeScorecardCandidate) return;
-    if ([scorecardRatings.technicalRigor, scorecardRatings.problemSolving, scorecardRatings.communication, scorecardRatings.cultureAlignment].some(value => value < 1) || !scorecardRatings.recommendation || scorecardRatings.notes.trim().length < 10) {
+    if ([scorecardRatings.technicalRigor, scorecardRatings.problemSolving, scorecardRatings.communication, scorecardRatings.roleSpecificJudgment].some(value => value < 1) || !scorecardRatings.recommendation || scorecardRatings.notes.trim().length < 10) {
       setScorecardError('Complete all four ratings, choose a hiring recommendation, and provide at least 10 characters of evidence-based notes.');
       return;
     }
@@ -289,10 +289,10 @@ export const EmployerPortal: React.FC = () => {
       (scorecardRatings.technicalRigor +
         scorecardRatings.problemSolving +
         scorecardRatings.communication +
-        scorecardRatings.cultureAlignment) / 4
+        scorecardRatings.roleSpecificJudgment) / 4
     );
 
-    const formattedFeedback = `[RUBRIC EVALUATION] Rigor: ${scorecardRatings.technicalRigor}/5, Logic: ${scorecardRatings.problemSolving}/5, Comms: ${scorecardRatings.communication}/5, Culture: ${scorecardRatings.cultureAlignment}/5. Verdict: ${scorecardRatings.recommendation.toUpperCase()}. Notes: ${scorecardRatings.notes || 'Meets campus hiring baseline.'}`;
+    const formattedFeedback = `[RUBRIC EVALUATION] Rigor: ${scorecardRatings.technicalRigor}/5, Logic: ${scorecardRatings.problemSolving}/5, Comms: ${scorecardRatings.communication}/5, Culture: ${scorecardRatings.roleSpecificJudgment}/5. Verdict: ${scorecardRatings.recommendation.toUpperCase()}. Notes: ${scorecardRatings.notes || 'Meets campus hiring baseline.'}`;
 
     if (opp?.id) {
       const nextStage = scorecardRatings.recommendation === 'no_hire' ? 'rejected' : 'offered';
@@ -1162,7 +1162,7 @@ export const EmployerPortal: React.FC = () => {
                             })
                           }
                           className="px-2.5 py-1 text-xs font-mono font-bold uppercase bg-amber-500 hover:bg-amber-600 text-white transition-all cursor-pointer flex items-center space-x-1"
-                          title="Evaluate with standardized technical & culture rubric"
+                          title="Evaluate with role-relevant evidence rubric"
                         >
                           <Star className="w-3 h-3" />
                           <span>Scorecard</span>
@@ -1584,23 +1584,23 @@ export const EmployerPortal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Criterion 4: Culture & Ethic */}
+              {/* Criterion 4: Role-specific judgment & evidence use */}
               <div className="space-y-1.5 p-3 border border-slate-200 bg-white">
                 <div className="flex justify-between items-center">
-                  <span className="font-bold text-slate-900 uppercase">4. Cultural Alignment & Work Ethic</span>
-                  <span className="text-indigo-600 font-bold">{scorecardRatings.cultureAlignment} / 5</span>
+                  <span className="font-bold text-slate-900 uppercase">4. Role-specific Judgment & Evidence Use</span>
+                  <span className="text-indigo-600 font-bold">{scorecardRatings.roleSpecificJudgment} / 5</span>
                 </div>
                 <p className="text-[10px] text-slate-500 font-sans">
-                  Drive to learn, humility, accountability, and team-oriented collaboration mindset.
+                  Uses role-relevant evidence, explains trade-offs, and applies job-specific standards consistently.
                 </p>
                 <div className="flex gap-1 pt-1">
                   {[1, 2, 3, 4, 5].map((score) => (
                     <button
                       key={score}
                       type="button"
-                      onClick={() => setScorecardRatings(prev => ({ ...prev, cultureAlignment: score }))}
+                      onClick={() => setScorecardRatings(prev => ({ ...prev, roleSpecificJudgment: score }))}
                       className={`flex-1 py-1 text-center font-bold border transition-colors cursor-pointer ${
-                        scorecardRatings.cultureAlignment === score
+                        scorecardRatings.roleSpecificJudgment === score
                           ? 'bg-indigo-600 text-white border-indigo-600'
                           : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                       }`}
@@ -1614,11 +1614,10 @@ export const EmployerPortal: React.FC = () => {
               {/* Recommendation Selector */}
               <div className="space-y-1.5 p-3 border border-slate-200 bg-white">
                 <span className="font-bold text-slate-900 uppercase block mb-1">Final Hiring Recommendation:</span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   {[
                     { id: 'strong_hire', label: 'Strong Hire', color: 'bg-emerald-600 text-white border-emerald-600' },
                     { id: 'hire', label: 'Hire', color: 'bg-indigo-600 text-white border-indigo-600' },
-                    { id: 'borderline', label: 'Borderline', color: 'bg-amber-500 text-white border-amber-500' },
                     { id: 'no_hire', label: 'No Hire', color: 'bg-rose-600 text-white border-rose-600' },
                   ].map((rec) => (
                     <button
