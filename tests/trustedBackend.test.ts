@@ -1444,6 +1444,7 @@ test('assessment review requires every rubric criterion and computes the weighte
     },
     'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
     'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1' },
+    'assessmentCalibrationSessions/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.0.0', participantUids: ['emp-1'], status: 'published' },
     [`assessmentSubmissions/${submissionId}`]: {
       id: submissionId, opportunityId: 'opp-rubric-review', studentId: 'stu-1', employerId: 'emp-1',
       campaignId: 'camp-1', responseHash, status: 'pending_human_review',
@@ -1458,7 +1459,7 @@ test('assessment review requires every rubric criterion and computes the weighte
   });
   await backend.executeRecruitmentTransition({
     actorUid: 'emp-1', requestId: 'rubric-review-1', action: 'REVIEW_ASSESSMENT',
-    payload: { opportunityId: 'opp-rubric-review', decision: 'pass', notes: 'Overall evidence-based review and decision.', criterionScores: [
+    payload: { opportunityId: 'opp-rubric-review', decision: 'pass', notes: 'Overall evidence-based review and decision.', conflictDeclaration: 'none', calibrationAcknowledged: true, calibrationSessionId: 'cal-session-001', criterionScores: [
       { criterionId: 'a', score: 5, evidenceNotes: 'Response provides strong evidence for criterion A.' },
       { criterionId: 'b', score: 3, evidenceNotes: 'Response provides developing evidence for criterion B.' },
     ] },
