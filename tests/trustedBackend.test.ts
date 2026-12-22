@@ -1632,6 +1632,24 @@ test('only a super admin can adjudicate an accommodation dispute and an adjudica
   assert.equal(calls.filter(call => call.url.includes(':commit')).length, 0);
 });
 
+test('original assessment reviewer cannot adjudicate a candidate accommodation delivery dispute', async () => {
+  const crypto = await import('node:crypto');
+  const caseId = crypto.createHash('sha256').update('assessment-safeguard:opp-reviewer-dispute:stu-1:accommodation:reviewer-dispute-1').digest('hex');
+  installMock({
+    'users/reviewer-1': { role: 'super_admin' },
+    'opportunities/opp-reviewer-dispute': { id: 'opp-reviewer-dispute', studentId: 'stu-1', employerId: 'emp-1', assessmentAccommodationCaseId: caseId },
+    [`assessmentSafeguardCases/${caseId}`]: {
+      id: caseId, requestType: 'accommodation', status: 'resolved', outcome: 'approved',
+      opportunityId: 'opp-reviewer-dispute', studentId: 'stu-1', employerId: 'emp-1', originalReviewerUid: 'reviewer-1',
+      fulfilment: { status: 'candidate_disputed', employerUid: 'emp-1', candidateUid: 'stu-1', details: 'Delivery report.', candidateResponse: 'not_confirmed' },
+    },
+  });
+  await assert.rejects(
+    () => backend.executeRecruitmentTransition({ actorUid: 'reviewer-1', requestId: 'reviewer-dispute-1', action: 'RESOLVE_ASSESSMENT_ACCOMMODATION_DISPUTE', payload: { caseId, outcome: 'remediation_required', rationale: 'The adjudicator must be independent of the original assessment review.' } }),
+    /original assessment reviewer cannot adjudicate/
+  );
+});
+
 test('candidate accommodation and appeal requests are bound to their own opportunity', async () => {
   const calls = installMock({
     'users/stu-1': { role: 'student' },
