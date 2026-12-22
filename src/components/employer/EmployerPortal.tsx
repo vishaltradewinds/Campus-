@@ -1434,9 +1434,18 @@ export const EmployerPortal: React.FC = () => {
             <form onSubmit={handleSubmitAssessmentReview} className="p-5 space-y-4">
               <p className="text-xs text-slate-600">Review the candidate's submitted work against the campaign requirements. The score and decision below are entered by the employer reviewer; the platform does not infer a score from response length.</p>
               {assessmentSubmission?.rubricSnapshot?.criteria?.length ? (
-                <div className="p-3 border border-slate-200">
-                  <div className="text-[10px] font-mono font-bold uppercase text-slate-500 mb-2">Campaign assessment criteria</div>
-                  <ul className="list-disc pl-5 space-y-1 text-xs text-slate-700">{activeRequirement.assessmentRequirements.map((criterion, index) => <li key={index}>{criterion}</li>)}</ul>
+                <div className="p-3 border border-slate-200 space-y-3">
+                  <div className="text-[10px] font-mono font-bold uppercase text-slate-500 mb-2">Submission-bound rubric · v{assessmentSubmission.rubricSnapshot.version}</div>
+                  {assessmentSubmission.rubricSnapshot.criteria.map((criterion) => (
+                    <div key={criterion.id} className="border-t border-slate-200 pt-2">
+                      <div className="text-xs font-bold text-slate-800">{criterion.label} · {criterion.weight}%</div>
+                      <div className="mt-1 grid grid-cols-1 gap-1 text-[11px] text-slate-600">
+                        <p><strong>1 — Limited:</strong> {criterion.anchors[1]}</p>
+                        <p><strong>3 — Developing:</strong> {criterion.anchors[3]}</p>
+                        <p><strong>5 — Strong:</strong> {criterion.anchors[5]}</p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : null}
               {assessmentSubmissionLoading ? (
