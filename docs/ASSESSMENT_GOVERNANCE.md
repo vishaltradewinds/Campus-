@@ -37,10 +37,10 @@ The current UI captures per-criterion 1–5 ratings with criterion-specific evid
 
 - Versioned, candidate-visible rubric snapshots attached to each submission: **implemented in source** for the five published domain templates. The server validates the template ID and stores the exact versioned criteria, weights and 1/3/5 scoring anchors with the immutable submission; candidate and employer views render the published rubric.
 - Criterion-level anchored scoring in the assessment review record: **implemented in source**. Reviewers must submit a 1–5 rating and criterion-specific evidence note for every criterion in the immutable snapshot. The trusted backend rejects missing/invalid entries and computes the weighted 0–100 aggregate; the human reviewer still makes the explicit pass/fail decision.
-- Reviewer calibration, conflict declarations, and adjudication workflow.
-- Candidate-facing accommodation and assessment appeal workflow.
+- Calibration session attendance verification, shared-example quality review, and operational adjudication of calibration disagreements.
+- Accommodation request capture is implemented; accommodation handling, response, and fulfilment remain open.
+- Candidate appeal submission and independent backend adjudication are implemented; dedicated admin case-management UI and candidate-facing resolution-rationale view remain open.
 - Approved retention schedule and automated deletion/anonymization lifecycle.
-- Independent reviewer controls for appeals.
 
 These are explicit implementation and operational acceptance gaps. Do not claim standardized assessment validity, proctoring, automated verification, or psychometric validation.
 
