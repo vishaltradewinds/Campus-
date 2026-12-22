@@ -7,7 +7,7 @@ Status: **Product-hardening substantially complete / controlled-pilot engineerin
 - Product operating model, lifecycle, canonical objects, consent model, matching boundary, AI boundary, commercial boundary, UX principles and release gates are frozen in the product blueprint.
 - Employer -> campaign -> institution call -> student opportunity -> consent -> recruitment progression is implemented through the trusted backend.
 - Recruitment transitions are constrained by an explicit server-side state machine and actor-role ownership.
-- Assessment completion requires an authorized numeric score; a preview cannot be presented as verified assessment evidence.
+- Assessment submission is bound to a server-approved, versioned rubric snapshot; human review requires criterion-level 1–5 ratings and evidence notes, with the weighted aggregate computed by the trusted backend. A preview cannot be presented as verified assessment evidence.
 - Offer progression requires an offer record reference.
 - Placement is recorded only at the joined outcome, not merely at offer acceptance.
 - Recruitment workflow collections are server-owned from the browser.
