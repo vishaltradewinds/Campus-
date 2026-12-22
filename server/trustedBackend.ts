@@ -618,7 +618,7 @@ export async function provisionCandidateProjection(input:CandidateProjectionRequ
  }catch(e){await rollback(t);throw e;}});
 }
 
-export type RecruitmentTransitionAction='CREATE_REQUIREMENT_CAMPAIGN'|'SEND_CALLS'|'RESPOND_CALL'|'RESOLVE_CALL_COUNTER'|'PUBLISH_ASSESSMENT_CALIBRATION_SESSION'|'RECORD_CALIBRATION_ATTENDANCE'|'REVIEW_CALIBRATION_EXAMPLES'|'REVIEW_ASSESSMENT'|'SUBMIT_ASSESSMENT_SAFEGUARD_REQUEST'|'RESOLVE_ASSESSMENT_APPEAL'|'RESOLVE_ASSESSMENT_ACCOMMODATION'|'ACTIVATE_STUDENTS'|'SUBMIT_CONSENT'|'UPDATE_CONSENT_SCOPE'|'GLOBAL_CONSENT'|'ADVANCE_CANDIDATE_STAGE';
+export type RecruitmentTransitionAction='CREATE_REQUIREMENT_CAMPAIGN'|'SEND_CALLS'|'RESPOND_CALL'|'RESOLVE_CALL_COUNTER'|'PUBLISH_ASSESSMENT_CALIBRATION_SESSION'|'RECORD_CALIBRATION_ATTENDANCE'|'REVIEW_CALIBRATION_EXAMPLES'|'REVIEW_ASSESSMENT'|'SUBMIT_ASSESSMENT_SAFEGUARD_REQUEST'|'RESOLVE_ASSESSMENT_APPEAL'|'RESOLVE_ASSESSMENT_ACCOMMODATION'|'RECORD_ASSESSMENT_ACCOMMODATION_FULFILMENT'|'CONFIRM_ASSESSMENT_ACCOMMODATION_FULFILMENT'|'ACTIVATE_STUDENTS'|'SUBMIT_CONSENT'|'UPDATE_CONSENT_SCOPE'|'GLOBAL_CONSENT'|'ADVANCE_CANDIDATE_STAGE';
 export interface RecruitmentTransitionRequest { actorUid:string; requestId:string; action:RecruitmentTransitionAction; payload:Record<string,any> }
 export interface RecruitmentTransitionResult { replayed:boolean; auditEventId:string; ids:string[] }
 const auditId=(i:RecruitmentTransitionRequest)=>hash(`${i.requestId}:${i.actorUid}:${i.action}`);
@@ -852,6 +852,32 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     const resolved={...request,status:'resolved',outcome,rationale,resolvedAt:now,resolvedBy:input.actorUid};
     const candidateReceipt={id:caseId,caseId,opportunityId:o.id,studentId:request.studentId,requestType:'accommodation',outcome,rationale,resolvedAt:now};
     writes.push({name:casePath,data:resolved},{name:nameOf('opportunities',o.id),data:{...o,assessmentAccommodationStatus:'resolved',assessmentAccommodationOutcome:outcome,assessmentAccommodationResolvedAt:now}},{name:nameOf('assessmentSafeguardCandidateReceipts',caseId),data:candidateReceipt});
+    ids.push(caseId,o.id);break;
+   }
+   case 'RECORD_ASSESSMENT_ACCOMMODATION_FULFILMENT':{
+    role(actor,['employer']);await requireEmployer();
+    const caseId=String(p.caseId||''),details=String(p.fulfilmentDetails||'').trim(),evidenceRef=String(p.evidenceRef||'').trim();
+    if(!RE.test(caseId)||details.length<20||details.length>1000||evidenceRef.length>256)throw new Error('Accommodation fulfilment requires a valid case ID, 20–1,000 characters of delivery details, and an optional evidence reference');
+    const request=await must('assessmentSafeguardCases',caseId);
+    if(request.requestType!=='accommodation'||request.status!=='resolved'||!['approved','alternative_offered'].includes(request.outcome))throw new Error('Only an approved or alternative-offered accommodation case may receive a fulfilment report');
+    if(request.employerId!==input.actorUid)throw new Error('Employer is not authorized for this accommodation case');
+    if(request.fulfilment)throw new Error('Accommodation fulfilment has already been reported; use the candidate confirmation or escalation process');
+    const o=await must('opportunities',request.opportunityId);
+    if(o.studentId!==request.studentId||o.employerId!==input.actorUid||o.assessmentAccommodationCaseId!==caseId)throw new Error('Accommodation case no longer matches the employer opportunity');
+    const fulfilment={status:'reported',employerUid:input.actorUid,details,evidenceRef:evidenceRef||null,reportedAt:now,attestationType:'employer_delivery_attestation'};
+    writes.push({name:nameOf('assessmentSafeguardCases',caseId),data:{...request,fulfilment}},{name:nameOf('assessmentSafeguardCandidateReceipts',caseId),data:{id:caseId,caseId,opportunityId:o.id,studentId:request.studentId,requestType:'accommodation',outcome:request.outcome,rationale:request.rationale,resolvedAt:request.resolvedAt,fulfilment}});
+    ids.push(caseId,o.id);break;
+   }
+   case 'CONFIRM_ASSESSMENT_ACCOMMODATION_FULFILMENT':{
+    role(actor,['student']);
+    const caseId=String(p.caseId||''),confirmed=p.confirmed===true,notes=String(p.notes||'').trim();
+    if(!RE.test(caseId)||notes.length>1000)throw new Error('A valid case ID and at most 1,000 characters of candidate feedback are required');
+    const request=await must('assessmentSafeguardCases',caseId);
+    if(request.requestType!=='accommodation'||request.status!=='resolved'||request.studentId!==input.actorUid||!request.fulfilment||request.fulfilment.status!=='reported')throw new Error('A reported accommodation fulfilment for this candidate is required');
+    const o=await must('opportunities',request.opportunityId);
+    if(o.studentId!==input.actorUid||o.assessmentAccommodationCaseId!==caseId)throw new Error('Accommodation fulfilment no longer matches the candidate opportunity');
+    const fulfilment={...request.fulfilment,status:confirmed?'candidate_confirmed':'candidate_disputed',candidateUid:input.actorUid,candidateResponse:confirmed?'confirmed':'not_confirmed',candidateNotes:notes,respondedAt:now};
+    writes.push({name:nameOf('assessmentSafeguardCases',caseId),data:{...request,fulfilment}},{name:nameOf('assessmentSafeguardCandidateReceipts',caseId),data:{id:caseId,caseId,opportunityId:o.id,studentId:request.studentId,requestType:'accommodation',outcome:request.outcome,rationale:request.rationale,resolvedAt:request.resolvedAt,fulfilment}});
     ids.push(caseId,o.id);break;
    }
    case 'RESOLVE_ASSESSMENT_APPEAL':{
