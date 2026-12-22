@@ -476,6 +476,27 @@ test('assessment safeguard cases are readable only by the subject candidate and 
   await assertFails(setDoc(doc(studentDb, 'assessmentSafeguardCases', 'forged-case'), { studentId: 'student-case-owner' }));
 });
 
+test('calibration attendance and shared-example reviews are restricted to listed verified participants and super admins', async () => {
+  await seed({
+    'assessmentCalibrationSessions/calibration-access-001': { id: 'calibration-access-001', participantUids: ['calibration-access-participant'], status: 'published' },
+    'assessmentCalibrationAttendance/attendance-access-001': { id: 'attendance-access-001', sessionId: 'calibration-access-001', participantUid: 'calibration-access-participant', attestationType: 'participant_self_attestation' },
+    'assessmentCalibrationExampleReviews/calibration-access-001': { id: 'calibration-access-001', sessionId: 'calibration-access-001', overallStatus: 'approved' },
+    'employers/calibration-access-participant': { id: 'calibration-access-participant', verificationStatus: 'verified' },
+    'employers/calibration-access-outsider': { id: 'calibration-access-outsider', verificationStatus: 'verified' },
+  });
+  const participantDb = roleContext('calibration-access-participant', 'employer').firestore();
+  const outsiderDb = roleContext('calibration-access-outsider', 'employer').firestore();
+  const adminDb = roleContext('calibration-access-admin', 'super_admin').firestore();
+  await assertSucceeds(getDoc(doc(participantDb, 'assessmentCalibrationAttendance', 'attendance-access-001')));
+  await assertFails(getDoc(doc(outsiderDb, 'assessmentCalibrationAttendance', 'attendance-access-001')));
+  await assertSucceeds(getDoc(doc(adminDb, 'assessmentCalibrationAttendance', 'attendance-access-001')));
+  await assertSucceeds(getDoc(doc(participantDb, 'assessmentCalibrationExampleReviews', 'calibration-access-001')));
+  await assertFails(getDoc(doc(outsiderDb, 'assessmentCalibrationExampleReviews', 'calibration-access-001')));
+  await assertSucceeds(getDoc(doc(adminDb, 'assessmentCalibrationExampleReviews', 'calibration-access-001')));
+  await assertFails(setDoc(doc(participantDb, 'assessmentCalibrationAttendance', 'forged-attendance'), { participantUid: 'calibration-access-participant' }));
+  await assertFails(setDoc(doc(adminDb, 'assessmentCalibrationExampleReviews', 'forged-review'), { overallStatus: 'approved' }));
+});
+
 test('assessment safeguard resolution receipts are readable only by their subject candidate', async () => {
   await seed({
     'assessmentSafeguardCandidateReceipts/receipt-owner-001': { id: 'receipt-owner-001', studentId: 'student-receipt-owner', opportunityId: 'opportunity-receipt-owner', requestType: 'appeal', outcome: 'upheld', rationale: 'The decision was independently reviewed.', resolvedAt: '2026-12-22T00:00:00.000Z' },
