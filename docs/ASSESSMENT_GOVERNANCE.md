@@ -33,10 +33,10 @@ The operator must approve purpose-specific retention periods before collecting l
 
 ## 6. Current implementation gaps
 
-The current UI captures a numeric score and pass/fail decision with free-text notes, and an interview scorecard with four 1–5 dimensions. The source does not yet establish all of the following as implemented controls:
+The current UI captures a manually entered aggregate score and pass/fail decision with free-text notes, and an interview scorecard with four 1–5 dimensions. The five published assessment templates now have server-enforced immutable rubric versions and candidate-visible 1/3/5 scoring anchors. The source does not yet establish all of the following as implemented controls:
 
-- Versioned, candidate-visible rubric snapshots attached to each submission.
-- Criterion-level anchored scoring in the assessment review record.
+- Versioned, candidate-visible rubric snapshots attached to each submission: **implemented in source** for the five published domain templates. The server validates the template ID and stores the exact versioned criteria, weights and 1/3/5 scoring anchors with the immutable submission; candidate and employer views render the published rubric.
+- Criterion-level anchored scoring in the assessment review record: **open**. The current review submission still stores a single manually entered aggregate score and pass/fail decision; the next implementation increment must collect and persist per-criterion scores and evidence notes.
 - Reviewer calibration, conflict declarations, and adjudication workflow.
 - Candidate-facing accommodation and assessment appeal workflow.
 - Approved retention schedule and automated deletion/anonymization lifecycle.
