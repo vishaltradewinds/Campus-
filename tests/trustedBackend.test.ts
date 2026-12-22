@@ -1566,6 +1566,30 @@ test('approved accommodation delivery is employer-attested and candidate-confirm
   assert.equal(candidateReceipt.update.fields.fulfilment.mapValue.fields.status.stringValue, 'candidate_confirmed');
 });
 
+test('super admin adjudicates a candidate-disputed accommodation fulfilment and updates the candidate receipt', async () => {
+  const crypto = await import('node:crypto');
+  const caseId = crypto.createHash('sha256').update('assessment-safeguard:opp-accommodation-dispute:stu-1:accommodation:dispute-1').digest('hex');
+  const calls = installMock({
+    'users/admin-2': { role: 'super_admin' },
+    'opportunities/opp-accommodation-dispute': { id: 'opp-accommodation-dispute', studentId: 'stu-1', employerId: 'emp-1', assessmentAccommodationCaseId: caseId },
+    [`assessmentSafeguardCases/${caseId}`]: {
+      id: caseId, requestType: 'accommodation', status: 'resolved', outcome: 'approved',
+      opportunityId: 'opp-accommodation-dispute', studentId: 'stu-1', employerId: 'emp-1',
+      fulfilment: { status: 'candidate_disputed', employerUid: 'emp-1', details: 'Employer delivery statement.', reportedAt: '2026-12-22T00:00:00.000Z', attestationType: 'employer_delivery_attestation', candidateUid: 'stu-1', candidateResponse: 'not_confirmed', candidateNotes: 'The approved alternative was not available.' },
+    },
+  });
+  await backend.executeRecruitmentTransition({
+    actorUid: 'admin-2', requestId: 'accommodation-dispute-1', action: 'RESOLVE_ASSESSMENT_ACCOMMODATION_DISPUTE',
+    payload: { caseId, outcome: 'remediation_required', rationale: 'The candidate report and delivery record were reviewed independently; remediation and a documented follow-up are required.' },
+  });
+  const commit = calls.find(call => call.url.includes(':commit')); assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  const caseWrite = writes.find((write: any) => String(write.update?.name || '').endsWith(`/assessmentSafeguardCases/${caseId}`));
+  const receipt = writes.find((write: any) => String(write.update?.name || '').endsWith(`/assessmentSafeguardCandidateReceipts/${caseId}`));
+  assert.equal(caseWrite.update.fields.fulfilment.mapValue.fields.disputeResolution.mapValue.fields.outcome.stringValue, 'remediation_required');
+  assert.equal(receipt.update.fields.fulfilment.mapValue.fields.disputeResolution.mapValue.fields.adjudicatorUid.stringValue, 'admin-2');
+});
+
 test('candidate accommodation and appeal requests are bound to their own opportunity', async () => {
   const calls = installMock({
     'users/stu-1': { role: 'student' },
