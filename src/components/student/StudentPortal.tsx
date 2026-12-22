@@ -624,6 +624,7 @@ export const StudentPortal: React.FC = () => {
                                   <button type="button" disabled={accommodationConfirmBusy === receipt.id} onClick={() => handleAccommodationConfirmation(receipt.id, false)} className="px-3 py-1.5 border border-amber-500 text-amber-800 text-[10px] font-bold uppercase disabled:opacity-40">Dispute delivery</button>
                                 </div>
                               </> : <p className="mt-1 text-[10px] text-slate-600">Candidate response: {receipt.fulfilment.candidateResponse || 'pending'}. {receipt.fulfilment.candidateNotes || ''}</p>}
+                              {receipt.fulfilment.disputeResolution && <div className="mt-2 border-t border-slate-200 pt-2 space-y-1"><div className="text-[10px] font-bold uppercase text-indigo-800">Independent dispute review · {receipt.fulfilment.disputeResolution.outcome.replace(/_/g, ' ')}</div><p className="text-xs text-slate-700 whitespace-pre-wrap">{receipt.fulfilment.disputeResolution.rationale}</p><p className="text-[10px] text-slate-500">Reviewed {new Date(receipt.fulfilment.disputeResolution.adjudicatedAt).toLocaleString()}</p>{receipt.fulfilment.disputeResolution.outcome === 'remediation_required' && <p className="text-[10px] text-amber-800">Remediation was found necessary. This record documents the adjudication; it does not itself confirm that remediation has been completed.</p>}</div>}
                             </div>}
                           </div>)}
 
