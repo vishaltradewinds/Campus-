@@ -90,7 +90,7 @@ export const EmployerPortal: React.FC = () => {
   const [scorecardSuccessToast, setScorecardSuccessToast] = useState<string | null>(null);
   const [scorecardError, setScorecardError] = useState<string | null>(null);
   const [assessmentReviewCandidate, setAssessmentReviewCandidate] = useState<{ opportunity: any; studentName: string; institutionName: string; role: string } | null>(null);
-  const [assessmentReviewScore, setAssessmentReviewScore] = useState(70);
+  const [assessmentCriterionScores, setAssessmentCriterionScores] = useState<Record<string, { score: number; evidenceNotes: string }>>({});
   const [assessmentReviewDecision, setAssessmentReviewDecision] = useState<'' | 'pass' | 'fail'>('');
   const [assessmentReviewNotes, setAssessmentReviewNotes] = useState('');
   const [assessmentReviewError, setAssessmentReviewError] = useState<string | null>(null);
@@ -220,7 +220,7 @@ export const EmployerPortal: React.FC = () => {
 
   const handleOpenAssessmentReview = async (candidate: { opportunity: any; studentName: string; institutionName: string; role: string }) => {
     setAssessmentReviewCandidate(candidate);
-    setAssessmentReviewScore(0);
+    setAssessmentCriterionScores({});
     setAssessmentReviewDecision('');
     setAssessmentReviewNotes('');
     setAssessmentReviewError(null);
@@ -234,7 +234,7 @@ export const EmployerPortal: React.FC = () => {
       });
       if (!response.ok) throw new Error(`Assessment retrieval failed (${response.status})`);
       const result = await response.json();
-      setAssessmentSubmission(result.submission);
+      setAssessmentSubmission(result.submission);\n      setAssessmentCriterionScores(Object.fromEntries((result.submission?.rubricSnapshot?.criteria || []).map((criterion: { id: string }) => [criterion.id, { score: 0, evidenceNotes: '' }])));
     } catch (error) {
       console.error('Assessment submission retrieval failed', error);
       setAssessmentReviewError('The assessment response could not be retrieved. Confirm current candidate consent and retry.');
@@ -1458,9 +1458,24 @@ export const EmployerPortal: React.FC = () => {
               ) : (
                 <div className="p-3 border border-amber-300 bg-amber-50 text-amber-800 text-xs">Assessment response is not available for review yet.</div>
               )}
-              <label className="block text-xs font-mono font-bold">Reviewer score: {assessmentReviewScore}/100
-                <input type="range" min="0" max="100" step="1" value={assessmentReviewScore} onChange={(e) => setAssessmentReviewScore(Number(e.target.value))} className="w-full mt-2" />
-              </label>
+              {assessmentSubmission?.rubricSnapshot?.criteria?.map((criterion) => (
+                <div key={criterion.id} className="border border-slate-200 p-3 space-y-2">
+                  <div className="text-xs font-bold">{criterion.label} · {criterion.weight}%</div>
+                  <label className="block text-xs font-mono font-bold">Criterion rating
+                    <select value={assessmentCriterionScores[criterion.id]?.score || 0} onChange={(event) => setAssessmentCriterionScores((current) => ({ ...current, [criterion.id]: { ...(current[criterion.id] || { evidenceNotes: '' }), score: Number(event.target.value) } }))} className="w-full mt-1 p-2 border border-slate-300 bg-white">
+                      <option value={0}>Select anchored rating</option>
+                      <option value={1}>1 — Limited</option>
+                      <option value={2}>2 — Between limited and developing</option>
+                      <option value={3}>3 — Developing</option>
+                      <option value={4}>4 — Between developing and strong</option>
+                      <option value={5}>5 — Strong</option>
+                    </select>
+                  </label>
+                  <label className="block text-xs font-mono font-bold">Evidence for this criterion
+                    <textarea value={assessmentCriterionScores[criterion.id]?.evidenceNotes || ''} onChange={(event) => setAssessmentCriterionScores((current) => ({ ...current, [criterion.id]: { ...(current[criterion.id] || { score: 0 }), evidenceNotes: event.target.value } }))} minLength={10} maxLength={1000} rows={2} placeholder="Describe the specific response evidence supporting this rating..." className="w-full mt-1 p-2 border border-slate-300 bg-white text-xs" />
+                  </label>
+                </div>
+              ))}
               <label className="block text-xs font-mono font-bold">Decision
                 <select value={assessmentReviewDecision} onChange={(e) => setAssessmentReviewDecision(e.target.value as '' | 'pass' | 'fail')} className="w-full mt-1 p-2 border border-slate-300 bg-white">
                   <option value="">Select decision</option>
@@ -1474,7 +1489,7 @@ export const EmployerPortal: React.FC = () => {
               {assessmentReviewError && <div role="alert" className="p-2 border border-red-300 bg-red-50 text-red-700 text-xs">{assessmentReviewError}</div>}
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
                 <button type="button" onClick={() => setAssessmentReviewCandidate(null)} className="px-3 py-2 border border-slate-300 text-xs font-mono uppercase">Cancel</button>
-                <button type="submit" disabled={!assessmentSubmission || assessmentSubmissionLoading || !assessmentReviewDecision || assessmentReviewNotes.trim().length < 10} className="px-4 py-2 bg-indigo-600 text-white text-xs font-mono font-bold uppercase disabled:opacity-50 disabled:cursor-not-allowed">Save human review</button>
+                <button type="submit" disabled={!assessmentSubmission?.rubricSnapshot || assessmentSubmissionLoading || !assessmentReviewDecision || assessmentReviewNotes.trim().length < 10 || assessmentSubmission.rubricSnapshot.criteria.some((criterion) => (assessmentCriterionScores[criterion.id]?.score || 0) < 1 || (assessmentCriterionScores[criterion.id]?.evidenceNotes || '').trim().length < 10)} className="px-4 py-2 bg-indigo-600 text-white text-xs font-mono font-bold uppercase disabled:opacity-50 disabled:cursor-not-allowed">Save human review</button>
               </div>
             </form>
           </div>
