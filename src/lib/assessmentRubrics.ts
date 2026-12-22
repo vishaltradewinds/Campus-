@@ -16,32 +16,32 @@ export const ASSESSMENT_RUBRICS: Record<string, {
       { id: 'fatigue-safety', label: 'Fatigue Margin & FEA Safety Compliance', weight: 30, anchors: { 1: 'Does not identify relevant loads, failure modes or safety considerations.', 3: 'Identifies major loads and failure modes but gives limited validation or safety rationale.', 5: 'Explains load cases, fatigue risks, safety margins, validation approach and limitations.' } }
     ]
   },
-  'fin-corp': {
-    templateId: 'fin-corp', version: '1.0.0', title: 'Corporate Valuation (DCF Model) & GST Reconciliation Diagnostic',
+  'comm-fin': {
+    templateId: 'comm-fin', version: '1.0.0', title: 'Corporate Valuation (DCF Model) & GST Reconciliation Diagnostic',
     criteria: [
       { id: 'valuation', label: 'DCF & Terminal Valuation Accuracy', weight: 40, anchors: { 1: 'Does not construct a coherent valuation approach or identify core assumptions.', 3: 'Uses a recognizable DCF structure but has material assumption, calculation or sensitivity gaps.', 5: 'Builds a coherent DCF, explains assumptions, checks cash flows and terminal value, and tests sensitivities.' } },
       { id: 'gst-compliance', label: 'Statutory GST & GSTR-2B Compliance', weight: 30, anchors: { 1: 'Misstates the reconciliation purpose or omits key compliance checks.', 3: 'Identifies common reconciliation checks but misses some exceptions or evidence requirements.', 5: 'Explains a traceable reconciliation, exception handling, source evidence and compliance implications.' } },
       { id: 'working-capital', label: 'Working Capital & Liquidity Analysis', weight: 30, anchors: { 1: 'Does not connect working capital measures to liquidity.', 3: 'Uses relevant measures but provides limited interpretation or operational context.', 5: 'Interprets liquidity drivers, cash-conversion effects, risks and practical actions with supporting calculations.' } }
     ]
   },
-  'bio-lab': {
-    templateId: 'bio-lab', version: '1.0.0', title: 'Molecular Biology Lab Protocols & HPLC Chromatography Validation',
+  'sci-bio': {
+    templateId: 'sci-bio', version: '1.0.0', title: 'Molecular Biology Lab Protocols & HPLC Chromatography Validation',
     criteria: [
       { id: 'chromatography', label: 'Downstream Chromatography Protocol', weight: 40, anchors: { 1: 'Protocol is incomplete or omits essential process controls.', 3: 'Describes a plausible workflow but leaves material parameters or controls unspecified.', 5: 'Presents a reproducible workflow with justified parameters, controls, acceptance criteria and limitations.' } },
       { id: 'hplc', label: 'SEC-HPLC Analytical Rigor', weight: 35, anchors: { 1: 'Does not explain the analytical method or interpretation.', 3: 'Identifies method components but provides limited validation or interpretation.', 5: 'Explains method suitability, system controls, data interpretation, validation and uncertainty.' } },
       { id: 'gmp-glp', label: 'GMP/GLP Regulatory Documentation', weight: 25, anchors: { 1: 'Omits traceability, records or quality controls.', 3: 'Identifies basic documentation needs but misses some traceability or deviation controls.', 5: 'Connects records, traceability, deviations, review and quality-system requirements to the workflow.' } }
     ]
   },
-  'media-pr': {
-    templateId: 'media-pr', version: '1.0.0', title: 'Corporate Crisis Communication & ESG Strategy Brief',
+  'comm-media': {
+    templateId: 'comm-media', version: '1.0.0', title: 'Corporate Crisis Communication & ESG Strategy Brief',
     criteria: [
       { id: 'clarity-ethics', label: 'Clarity, Empathy & Ethical Posture', weight: 40, anchors: { 1: 'Communication is unclear or omits affected stakeholders and factual limits.', 3: 'Communicates the issue but has gaps in empathy, clarity or ethical safeguards.', 5: 'Communicates clearly, acknowledges impact, separates known facts from unknowns and avoids unsupported claims.' } },
       { id: 'spokesperson', label: 'Spokesperson Strategy & Q&A Resilience', weight: 35, anchors: { 1: 'Provides no credible spokesperson or response approach.', 3: 'Provides a basic response approach but limited preparation for difficult questions.', 5: 'Defines accountable spokespeople, evidence-based messages, escalation and difficult-question handling.' } },
       { id: 'alignment', label: 'Multi-Stakeholder Internal Alignment', weight: 25, anchors: { 1: 'Does not identify internal owners or stakeholder dependencies.', 3: 'Identifies some stakeholders but lacks clear ownership or coordination.', 5: 'Maps stakeholder needs, accountable owners, coordination and feedback loops.' } }
     ]
   },
-  'design-ux': {
-    templateId: 'design-ux', version: '1.0.0', title: 'Product Ergonomics & Usability Heuristics Evaluation',
+  'des-prod': {
+    templateId: 'des-prod', version: '1.0.0', title: 'Product Ergonomics & Usability Heuristics Evaluation',
     criteria: [
       { id: 'ergonomics', label: 'Anthropometric Ergonomic Standards', weight: 40, anchors: { 1: 'Does not identify relevant users, tasks or ergonomic constraints.', 3: 'Identifies some ergonomic considerations but lacks evidence or trade-off analysis.', 5: 'Connects user/task evidence, anthropometric constraints, safety and design trade-offs.' } },
       { id: 'accessibility', label: 'Intuitive Controls & Accessibility', weight: 35, anchors: { 1: 'Omits basic usability or accessibility barriers.', 3: 'Identifies common barriers but provides incomplete remediation or validation.', 5: 'Applies accessibility and usability principles with testable criteria and inclusive alternatives.' } },
