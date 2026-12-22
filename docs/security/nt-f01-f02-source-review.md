@@ -154,3 +154,49 @@ Current PR source head: `cd69ceb21329559ffd1dba8594d57e726a09c732`. Validation r
 ## Latest source checkpoint — `cd69ceb21329559ffd1dba8594d57e726a09c732`
 
 Assessment workflow now includes a dedicated server-owned response record, authenticated consent-gated retrieval, explicit employer human review, and a passing-review gate before shortlisting. Candidate response content is not exposed through direct Firestore client access. Current engineering phase continues; validation is intentionally deferred until source work is complete. PR remains draft/open/unmerged; Production HOLD.
+
+## Engineering continuation — verified-employer read boundary and workload-identity inventory
+
+**Source checkpoint inspected:** `c1156ac6e6fbfc98cc6ae0a9491984de0f6c8f90` (PR #42 branch).  
+**Validation:** deliberately deferred; no tests, build, emulator, or workflow result is claimed for this engineering increment.
+
+### Additional Firestore Rules boundary
+
+The employer read branches for `requirements` and `calls` now require `isVerifiedEmployer()` and matching employer ownership. The previous role-plus-ownership-only rule allowed pending or rejected employers to read their own recruitment documents directly. The new regression case covers direct document reads and employer-scoped list queries for pending, rejected, missing, and verified employer profiles. Verified owners retain access; pending, rejected, or missing profiles fail closed. Institution call access continues to require current empanelment. This decision is now consistent with the other employer recruitment-data read branches.
+
+### Source-level privileged route inventory
+
+Inspected `server.ts` and `server/trustedBackend.ts` at the source checkpoint above.
+
+| HTTP surface | Caller gate / purpose |
+| --- | --- |
+| `POST /api/commercial/razorpay/order` | Firebase ID token; campaign owner and verified-employer check; reservation and order completion |
+| `POST /api/commercial/razorpay/reconciliation/propose` | Firebase ID token; super-admin check; provider order lookup; proposal |
+| `POST /api/commercial/razorpay/reconciliation/approve` | Firebase ID token; distinct super-admin approval; fresh provider lookup |
+| `POST /api/commercial/razorpay/webhook` | Razorpay HMAC signature; normalized, idempotent event recording |
+| `POST /api/candidate-projections` | Firebase ID token; server-side role, ownership, consent, request fingerprint |
+| `POST /api/career-evidence` | Firebase ID token; student self-ownership and evidence provenance |
+| `GET /api/recruitment/assessment-submissions/:opportunityId` | Firebase ID token; verified employer, opportunity ownership, current campaign consent |
+| `POST /api/recruitment/transitions` | Firebase ID token; action-specific actor, role, tenant, consent, and replay checks |
+| `POST /api/admin/identity/role-change/propose` | Firebase ID token; stored super-admin role; proposal only |
+| `POST /api/admin/identity/role-change/approve` | Firebase ID token; different stored super-admin; Auth claim synchronization and revocation |
+| `POST /api/profile/mutations` | Firebase ID token; action-specific privileged profile/evidence authorization |
+| `POST /api/gemini/parse-demand` | Firebase ID token; verified employer authorization and rate limits |
+| `POST /api/gemini/match-insights` | Firebase ID token; verified employer, campaign ownership, current candidate consent |
+
+`GET /api/health` is public and returns service health metadata only. The webhook route is intentionally not Firebase-user authenticated; it verifies the provider HMAC against the captured raw request body before calling the trusted event recorder.
+
+### Workload-identity token paths
+
+- Trusted Firestore REST requests use the request-scoped Firebase ID token only for the explicitly caller-context authorization reads in demand parsing and campaign quote authorization. Trusted mutation/reconciliation/profile/evidence/projection/recruitment/assessment functions clear that context and obtain a server token.
+- The server token source is `GOOGLE_OAUTH_ACCESS_TOKEN` when configured, otherwise the Google Compute metadata service-account token endpoint.
+- Firebase Auth custom-claim lookup/update and refresh-token invalidation use a separate helper with the same environment-token override or metadata service-account source.
+- Workload-identity-backed functions include trusted profile mutation, ordinary-role proposal/approval, Career Passport evidence submission/review, candidate projection, recruitment transitions, assessment submission retrieval, commercial order reservation/completion, webhook ledger recording, and two-person commercial reconciliation.
+- The source-level role/tenant/consent checks and route inventory do not establish the deployed service account, effective permissions, inherited roles, impersonation grants, key inventory, or least privilege. The environment-token override's deployment presence and control are also not verified. NT-F01 therefore remains **NOT VERIFIED**.
+- The exported `authorizeCommercialReconciliationAdmin` is a separate server-side stored-role check used before provider lookup; the provider credential's actual account permissions remain unverified and must not be described as read-only based solely on GET usage.
+
+### Assessment governance status
+
+Added `docs/ASSESSMENT_GOVERNANCE.md` and expanded the AI hiring and privacy policies. These documents define rubric versioning, anchored criteria, reviewer calibration, candidate accommodation and appeal, and retention/deletion expectations. They explicitly distinguish the existing numeric pass/fail review and four-dimension interview scorecard from the controls not yet implemented. No standardized assessment validity or psychometric assurance is claimed.
+
+**Disposition:** source access gap closed in rules and regression coverage added; assessment policy baseline documented with implementation gaps explicit; external IAM, provider, retention-owner, independent-review and operational evidence remain open. PR #42 remains draft/open/unmerged and Production HOLD.
