@@ -1429,3 +1429,61 @@ test('assessment submission rejects templates without an approved published rubr
     } },
   }), /Unsupported assessment template/);
 });
+
+
+test('assessment review requires every rubric criterion and computes the weighted score server-side', async () => {
+  const crypto = await import('node:crypto');
+  const responseHash = crypto.createHash('sha256').update('candidate response evidence').digest('hex');
+  const submissionId = crypto.createHash('sha256').update('assessment:opp-rubric-review').digest('hex');
+  const calls = installMock({
+    'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
+    'opportunities/opp-rubric-review': {
+      id: 'opp-rubric-review', employerId: 'emp-1', studentId: 'stu-1', campaignId: 'camp-1',
+      stage: 'assessment_completed', assessmentEvidenceHash: responseHash, consentedAt: '2026-12-21T12:00:00.000Z',
+    },
+    'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
+    'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1' },
+    [`assessmentSubmissions/${submissionId}`]: {
+      id: submissionId, opportunityId: 'opp-rubric-review', studentId: 'stu-1', employerId: 'emp-1',
+      campaignId: 'camp-1', responseHash, status: 'pending_human_review',
+      rubricSnapshot: {
+        templateId: 'sample', version: '1.0.0',
+        criteria: [
+          { id: 'a', label: 'Criterion A', weight: 60 },
+          { id: 'b', label: 'Criterion B', weight: 40 },
+        ],
+      },
+    },
+  });
+  await backend.executeRecruitmentTransition({
+    actorUid: 'emp-1', requestId: 'rubric-review-1', action: 'REVIEW_ASSESSMENT',
+    payload: { opportunityId: 'opp-rubric-review', decision: 'pass', notes: 'Overall evidence-based review and decision.', criterionScores: [
+      { criterionId: 'a', score: 5, evidenceNotes: 'Response provides strong evidence for criterion A.' },
+      { criterionId: 'b', score: 3, evidenceNotes: 'Response provides developing evidence for criterion B.' },
+    ] },
+  });
+  const commit = calls.find(call => call.url.includes(':commit')); assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  const opportunity = writes.find((write: any) => String(write.update?.name || '').endsWith('/opportunities/opp-rubric-review'));
+  assert.equal(opportunity.update.fields.assessmentScore.integerValue, '84');
+  assert.equal(opportunity.update.fields.assessmentCriterionScores.arrayValue.values.length, 2);
+});
+
+test('assessment review rejects missing criterion-level evidence', async () => {
+  const crypto = await import('node:crypto');
+  const responseHash = crypto.createHash('sha256').update('candidate response evidence').digest('hex');
+  const submissionId = crypto.createHash('sha256').update('assessment:opp-rubric-incomplete').digest('hex');
+  installMock({
+    'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
+    'opportunities/opp-rubric-incomplete': { id: 'opp-rubric-incomplete', employerId: 'emp-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'assessment_completed', assessmentEvidenceHash: responseHash, consentedAt: '2026-12-21T12:00:00.000Z' },
+    'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
+    'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1' },
+    [`assessmentSubmissions/${submissionId}`]: { id: submissionId, opportunityId: 'opp-rubric-incomplete', studentId: 'stu-1', employerId: 'emp-1', campaignId: 'camp-1', responseHash, status: 'pending_human_review', rubricSnapshot: { version: '1.0.0', criteria: [{ id: 'a', weight: 100 }] } },
+  });
+  await assert.rejects(() => backend.executeRecruitmentTransition({
+    actorUid: 'emp-1', requestId: 'rubric-review-incomplete', action: 'REVIEW_ASSESSMENT',
+    payload: { opportunityId: 'opp-rubric-incomplete', decision: 'pass', notes: 'Overall review note is sufficiently detailed.', criterionScores: [] },
+  }), /Every published assessment criterion/);
+});
