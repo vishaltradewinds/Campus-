@@ -1508,6 +1508,58 @@ test('only super admin can publish a calibration session for an exact rubric ver
   assert.equal(session.update.fields.rubricVersion.stringValue, '1.0.0');
 });
 
+test('calibration attendance is self-attested only by a listed verified employer participant', async () => {
+  const crypto = await import('node:crypto');
+  const sessionId = 'cal-session-attend';
+  const attendanceId = crypto.createHash('sha256').update(`calibration-attendance:${sessionId}:emp-1`).digest('hex');
+  const calls = installMock({
+    'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
+    [`assessmentCalibrationSessions/${sessionId}`]: { id: sessionId, status: 'published', participantUids: ['emp-1'] },
+  });
+  await backend.executeRecruitmentTransition({ actorUid: 'emp-1', requestId: 'cal-attend-001', action: 'RECORD_CALIBRATION_ATTENDANCE', payload: { sessionId } });
+  const commit = calls.find(call => call.url.includes(':commit')); assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  const attendance = writes.find((write: any) => String(write.update?.name || '').endsWith(`/assessmentCalibrationAttendance/${attendanceId}`));
+  assert.ok(attendance);
+  assert.equal(attendance.update.fields.attestationType.stringValue, 'participant_self_attestation');
+});
+
+test('calibration example review requires the exact complete reference set and records immutable decisions', async () => {
+  const calls = installMock({
+    'users/admin-1': { role: 'super_admin' },
+    'assessmentCalibrationSessions/cal-session-quality': { id: 'cal-session-quality', status: 'published', templateId: 'eng-mech', rubricVersion: '1.0.0', sharedExampleRefs: ['example-pack-v1', 'example-pack-v2'] },
+  });
+  await backend.executeRecruitmentTransition({ actorUid: 'admin-1', requestId: 'cal-quality-001', action: 'REVIEW_CALIBRATION_EXAMPLES', payload: { sessionId: 'cal-session-quality', exampleReviews: [{ exampleRef: 'example-pack-v1', decision: 'accepted', notes: 'Evidence is representative and mapped to the published criterion anchors.' }, { exampleRef: 'example-pack-v2', decision: 'accepted', notes: 'The sample response demonstrates the rubric anchor without irrelevant traits.' }] } });
+  const commit = calls.find(call => call.url.includes(':commit')); assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  const review = writes.find((write: any) => String(write.update?.name || '').endsWith('/assessmentCalibrationExampleReviews/cal-session-quality'));
+  assert.ok(review);
+  assert.equal(review.update.fields.overallStatus.stringValue, 'approved');
+});
+
+test('approved accommodation delivery is employer-attested and candidate-confirmed', async () => {
+  const crypto = await import('node:crypto');
+  const caseId = 'a'.repeat(64);
+  const caseRecord = { id: caseId, requestType: 'accommodation', status: 'resolved', outcome: 'approved', opportunityId: 'opp-accommodation-delivery', studentId: 'stu-1', employerId: 'emp-1', rationale: 'The requested accessible format has been approved following review.' };
+  const calls = installMock({
+    'users/emp-1': { role: 'employer' }, 'employers/emp-1': { verificationStatus: 'verified' },
+    'opportunities/opp-accommodation-delivery': { id: 'opp-accommodation-delivery', studentId: 'stu-1', employerId: 'emp-1', assessmentAccommodationCaseId: caseId },
+    [`assessmentSafeguardCases/${caseId}`]: caseRecord,
+  });
+  await backend.executeRecruitmentTransition({ actorUid: 'emp-1', requestId: 'accommodation-delivery-1', action: 'RECORD_ASSESSMENT_ACCOMMODATION_FULFILMENT', payload: { caseId, fulfilmentDetails: 'Accessible assessment instructions and the approved alternative format were provided to the candidate.' } });
+  const firstCommit = calls.find(call => call.url.includes(':commit')); assert.ok(firstCommit);
+  const firstWrites = JSON.parse(String(firstCommit?.init?.body)).writes;
+  assert.ok(firstWrites.some((write: any) => String(write.update?.name || '').endsWith(`/assessmentSafeguardCandidateReceipts/${caseId}`)));
+  installMock({
+    'users/stu-1': { role: 'student' },
+    [`assessmentSafeguardCases/${caseId}`]: { ...caseRecord, fulfilment: { status: 'reported', employerUid: 'emp-1', details: 'Accessible assessment instructions and the approved alternative format were provided to the candidate.', reportedAt: '2026-12-22T00:00:00.000Z', attestationType: 'employer_delivery_attestation' } },
+    'opportunities/opp-accommodation-delivery': { id: 'opp-accommodation-delivery', studentId: 'stu-1', employerId: 'emp-1', assessmentAccommodationCaseId: caseId },
+  });
+  const candidateCalls = await backend.executeRecruitmentTransition({ actorUid: 'stu-1', requestId: 'accommodation-confirm-1', action: 'CONFIRM_ASSESSMENT_ACCOMMODATION_FULFILMENT', payload: { caseId, confirmed: true, notes: 'The alternative format was received and works as described.' } });
+  assert.equal(candidateCalls.replayed, false);
+});
+
 test('candidate accommodation and appeal requests are bound to their own opportunity', async () => {
   const calls = installMock({
     'users/stu-1': { role: 'student' },
