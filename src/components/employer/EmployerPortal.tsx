@@ -292,7 +292,7 @@ export const EmployerPortal: React.FC = () => {
         scorecardRatings.roleSpecificJudgment) / 4
     );
 
-    const formattedFeedback = `[RUBRIC EVALUATION] Rigor: ${scorecardRatings.technicalRigor}/5, Logic: ${scorecardRatings.problemSolving}/5, Comms: ${scorecardRatings.communication}/5, Culture: ${scorecardRatings.roleSpecificJudgment}/5. Verdict: ${scorecardRatings.recommendation.toUpperCase()}. Notes: ${scorecardRatings.notes || 'Meets campus hiring baseline.'}`;
+    const formattedFeedback = `[RUBRIC EVALUATION] Rigor: ${scorecardRatings.technicalRigor}/5, Logic: ${scorecardRatings.problemSolving}/5, Comms: ${scorecardRatings.communication}/5, Role-specific judgment: ${scorecardRatings.roleSpecificJudgment}/5. Verdict: ${scorecardRatings.recommendation.toUpperCase()}. Notes: ${scorecardRatings.notes || 'Meets campus hiring baseline.'}`;
 
     if (opp?.id) {
       const nextStage = scorecardRatings.recommendation === 'no_hire' ? 'rejected' : 'offered';
