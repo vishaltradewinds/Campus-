@@ -887,6 +887,7 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     const request=await must('assessmentSafeguardCases',caseId);
     if(request.requestType!=='accommodation'||request.status!=='resolved'||request.outcome==='not_supported'||!request.fulfilment||request.fulfilment.status!=='candidate_disputed')throw new Error('A candidate-disputed fulfilment for an approved accommodation case is required');
     if(request.fulfilment.disputeResolution)throw new Error('Accommodation fulfilment dispute has already been adjudicated');
+    if(request.fulfilment.employerUid===input.actorUid||request.fulfilment.candidateUid===input.actorUid)throw new Error('The employer attestor and candidate cannot adjudicate their own accommodation fulfilment dispute');
     const o=await must('opportunities',request.opportunityId);
     if(o.studentId!==request.studentId||o.employerId!==request.employerId||o.assessmentAccommodationCaseId!==caseId)throw new Error('Accommodation dispute no longer matches its original opportunity');
     const disputeResolution={outcome,rationale,adjudicatorUid:input.actorUid,adjudicatedAt:now,independentReview:true};
