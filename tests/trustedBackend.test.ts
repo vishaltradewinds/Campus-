@@ -1540,3 +1540,23 @@ test('assessment appeal adjudication requires a different super admin from the o
   const appeal = writes.find((write: any) => String(write.update?.name || '').endsWith(`/assessmentSafeguardCases/${caseId}`));
   assert.equal(appeal.update.fields.independentOfOriginalReviewer.booleanValue, true);
 });
+
+
+test('assessment review blocks reviewers who declare a conflict of interest', async () => {
+  const crypto = await import('node:crypto');
+  const responseHash = crypto.createHash('sha256').update('candidate response evidence').digest('hex');
+  const submissionId = crypto.createHash('sha256').update('assessment:opp-conflict-review').digest('hex');
+  installMock({
+    'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
+    'opportunities/opp-conflict-review': { id: 'opp-conflict-review', employerId: 'emp-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'assessment_completed', assessmentEvidenceHash: responseHash, consentedAt: '2026-12-21T12:00:00.000Z' },
+    'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
+    'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1' },
+    'assessmentCalibrationSessions/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.0.0', participantUids: ['emp-1'], status: 'published' },
+    [`assessmentSubmissions/${submissionId}`]: { id: submissionId, opportunityId: 'opp-conflict-review', studentId: 'stu-1', employerId: 'emp-1', campaignId: 'camp-1', responseHash, status: 'pending_human_review', rubricSnapshot: { templateId: 'sample', version: '1.0.0', criteria: [{ id: 'a', weight: 100 }] } },
+  });
+  await assert.rejects(() => backend.executeRecruitmentTransition({
+    actorUid: 'emp-1', requestId: 'conflict-review-001', action: 'REVIEW_ASSESSMENT',
+    payload: { opportunityId: 'opp-conflict-review', decision: 'pass', notes: 'Review notes with sufficient detail.', conflictDeclaration: 'conflict', calibrationAcknowledged: true, calibrationSessionId: 'cal-session-001', criterionScores: [{ criterionId: 'a', score: 5, evidenceNotes: 'Specific response evidence supports this rating.' }] },
+  }), /conflicted reviewers must not assess/);
+});
