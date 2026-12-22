@@ -796,6 +796,8 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     if(details.length<20||details.length>1500)throw new Error('Provide 20 to 1,500 characters describing the requested process support');
     if(requestType==='accommodation'&&o.stage!=='assessment_pending')throw new Error('Accommodation requests must be submitted before assessment completion');
     if(requestType==='appeal'&&(o.stage!=='assessment_completed'||o.assessmentStatus!=='reviewed'))throw new Error('An appeal is available only after a human assessment review');
+    if(requestType==='accommodation'&&o.assessmentAccommodationStatus==='submitted')throw new Error('An accommodation request is already awaiting handling');
+    if(requestType==='appeal'&&o.assessmentAppealStatus)throw new Error('An assessment appeal has already been submitted or resolved');
     const caseId=hash(`assessment-safeguard:${o.id}:${input.actorUid}:${requestType}:${input.requestId}`);
     const casePath=nameOf('assessmentSafeguardCases',caseId);
     if(await readTx(casePath,t))throw new Error('An assessment safeguard request already exists for this request identifier');
