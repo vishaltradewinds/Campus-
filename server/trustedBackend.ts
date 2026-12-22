@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { quoteHiringCampaign } from '../src/lib/commercial';
+import { getAssessmentRubric } from '../src/lib/assessmentRubrics';
 
 const PROJECT_ID = process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
 const DATABASE = process.env.FIREBASE_DATABASE_ID || '(default)';
@@ -524,7 +525,7 @@ export async function recordRazorpayWebhook(input:{eventId:string;eventType:stri
   }catch(e){await rollback(t);throw e;}
  }
 
-export async function getAuthorizedAssessmentSubmission(input:{actorUid:string;opportunityId:string}):Promise<{templateId:string;responseText:string;submittedAt:string;responseHash:string}>{
+export async function getAuthorizedAssessmentSubmission(input:{actorUid:string;opportunityId:string}):Promise<{templateId:string;rubricSnapshot:any;responseText:string;submittedAt:string;responseHash:string}>{
  return firebaseIdTokenContext.run('',async()=>{
   const t=await begin();
   try{
@@ -538,7 +539,7 @@ export async function getAuthorizedAssessmentSubmission(input:{actorUid:string;o
    const submission=await readTx(nameOf('assessmentSubmissions',hash(`assessment:${o.id}`)),t);
    if(!submission||submission.opportunityId!==o.id||submission.studentId!==o.studentId||submission.employerId!==o.employerId||submission.campaignId!==o.campaignId||submission.responseHash!==o.assessmentEvidenceHash)throw new Error('Authoritative assessment submission was not found');
    await rollback(t);
-   return {templateId:String(submission.templateId),responseText:String(submission.responseText),submittedAt:String(submission.submittedAt),responseHash:String(submission.responseHash)};
+   return {templateId:String(submission.templateId),rubricSnapshot:submission.rubricSnapshot||null,responseText:String(submission.responseText),submittedAt:String(submission.submittedAt),responseHash:String(submission.responseHash)};
   }catch(error){await rollback(t);throw error;}
  });
 }
@@ -766,7 +767,7 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
  if(!(stageRoles[next]||[]).includes(actor.role))throw new Error(`Role ${actor.role} cannot advance to ${next}`);
  if(next==='assessment_completed'&&actor.role!=='student')throw new Error('Only the student may submit assessment evidence');
  if(next==='assessment_completed'){const student=await must('students',o.studentId),consent=student.campaignConsents?.[o.campaignId];if(!o.consentedAt||!consent||consent.status!=='approved'||consent.employerId!==o.employerId)throw new Error('Current explicit candidate consent is required to submit this assessment');}
- const assessmentResponse=next==='assessment_completed'?String(p.meta?.assessmentResponse||'').trim():'';if(next==='assessment_completed'&&(assessmentResponse.length<80||assessmentResponse.length>20000))throw new Error('Assessment response must be between 80 and 20,000 characters');const assessmentTemplateId=String(p.meta?.assessmentTemplateId||'').trim();if(next==='assessment_completed'&&(!assessmentTemplateId||assessmentTemplateId.length>120))throw new Error('A valid assessment template identifier is required');
+ const assessmentResponse=next==='assessment_completed'?String(p.meta?.assessmentResponse||'').trim():'';if(next==='assessment_completed'&&(assessmentResponse.length<80||assessmentResponse.length>20000))throw new Error('Assessment response must be between 80 and 20,000 characters');const assessmentTemplateId=String(p.meta?.assessmentTemplateId||'').trim();if(next==='assessment_completed'&&(!assessmentTemplateId||assessmentTemplateId.length>120))throw new Error('A valid assessment template identifier is required');const assessmentRubric=next==='assessment_completed'?getAssessmentRubric(assessmentTemplateId):null;
  if(next==='offered'&&actor.role!=='employer')throw new Error('Only the employer may issue an offer');
  if(next==='offered'&&(!p.meta?.offer || typeof p.meta.offer.salaryLPA!=='number' || !Number.isFinite(p.meta.offer.salaryLPA) || p.meta.offer.salaryLPA<0 || !Number.isSafeInteger(Math.round(p.meta.offer.salaryLPA*10_000_000))))throw new Error('Offer terms must include a valid INR LPA amount within safe integer minor-unit precision');
  const c=await must('campaigns',o.campaignId);if(c.employerId!==o.employerId)throw new Error('Opportunity employer does not match its campaign');const f={...c.funnel},old=o.stage;
@@ -789,13 +790,13 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
    if(joinedOffer.opportunityId!==o.id||joinedOffer.employerId!==o.employerId||joinedOffer.studentId!==o.studentId||joinedOffer.status!=='accepted')throw new Error('A matching accepted offer is required before confirming a join');
    if(!Number.isFinite(Number(joinedOffer.salaryLPA))||Number(joinedOffer.salaryLPA)<0)throw new Error('Accepted offer compensation is invalid');
  }
- const updated={...o,stage:next,assessmentScore:next==='assessment_completed'?null:o.assessmentScore,assessmentStatus:next==='assessment_completed'?'pending_human_review':o.assessmentStatus,assessmentEvidenceHash:next==='assessment_completed'?hash(assessmentResponse):o.assessmentEvidenceHash,assessmentTemplateId:next==='assessment_completed'?assessmentTemplateId:o.assessmentTemplateId,assessmentSubmittedAt:next==='assessment_completed'?now:o.assessmentSubmittedAt,interviewFeedback:p.meta?.interviewFeedback??o.interviewFeedback,offerLetterUrl:p.meta?.offer?.offerLetterUrl?String(p.meta.offer.offerLetterUrl):o.offerLetterUrl,offerRecordId:offerRecordId||o.offerRecordId,stageUpdatedAt:now,funnelCountedStages:{...(o.funnelCountedStages||{}),...(old!==next&&counted[next]?{[next]:true}:{})}};
+ const updated={...o,stage:next,assessmentScore:next==='assessment_completed'?null:o.assessmentScore,assessmentStatus:next==='assessment_completed'?'pending_human_review':o.assessmentStatus,assessmentEvidenceHash:next==='assessment_completed'?hash(assessmentResponse):o.assessmentEvidenceHash,assessmentTemplateId:next==='assessment_completed'?assessmentTemplateId:o.assessmentTemplateId,assessmentRubricVersion:next==='assessment_completed'?assessmentRubric?.version:o.assessmentRubricVersion,assessmentSubmittedAt:next==='assessment_completed'?now:o.assessmentSubmittedAt,interviewFeedback:p.meta?.interviewFeedback??o.interviewFeedback,offerLetterUrl:p.meta?.offer?.offerLetterUrl?String(p.meta.offer.offerLetterUrl):o.offerLetterUrl,offerRecordId:offerRecordId||o.offerRecordId,stageUpdatedAt:now,funnelCountedStages:{...(o.funnelCountedStages||{}),...(old!==next&&counted[next]?{[next]:true}:{})}};
  writes.push({name:nameOf('opportunities',o.id),data:updated},{name:nameOf('campaigns',c.id),data:{...c,funnel:f}});
  if(offerRecord)writes.push({name:nameOf('offers',offerRecord.id),data:offerRecord});
  if(next==='assessment_completed'){
    const submissionId=hash(`assessment:${o.id}`),submissionPath=nameOf('assessmentSubmissions',submissionId);
    if(await read('assessmentSubmissions',submissionId))throw new Error('An assessment submission already exists for this opportunity');
-   writes.push({name:submissionPath,data:{id:submissionId,opportunityId:o.id,studentId:o.studentId,employerId:o.employerId,campaignId:o.campaignId,templateId:assessmentTemplateId,responseText:assessmentResponse,responseHash:hash(assessmentResponse),submittedAt:now,status:'pending_human_review'}});
+   writes.push({name:submissionPath,data:{id:submissionId,opportunityId:o.id,studentId:o.studentId,employerId:o.employerId,campaignId:o.campaignId,templateId:assessmentTemplateId,rubricSnapshot:assessmentRubric,responseText:assessmentResponse,responseHash:hash(assessmentResponse),submittedAt:now,status:'pending_human_review'}});
  }
 
  if(acceptedOffer)writes.push({name:nameOf('offers',acceptedOffer.id),data:{...acceptedOffer,status:'accepted',acceptedAt:now,acceptedBy:input.actorUid}});
