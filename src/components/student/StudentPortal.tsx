@@ -577,6 +577,14 @@ export const StudentPortal: React.FC = () => {
                             </button>
                           )}
 
+                          {opp.stage === 'assessment_completed' && opp.assessmentStatus === 'reviewed' && (
+                            <button onClick={() => handleLaunchAssessment(opp)} className="px-4 py-2 border border-amber-400 text-amber-800 font-mono font-bold uppercase text-xs">
+                              Review result / appeal
+                            </button>
+                          )}
+                          {opp.assessmentAppealStatus === 'submitted' && <span className="text-xs font-mono text-amber-700">Appeal submitted · awaiting independent review</span>}
+                          {opp.assessmentAppealStatus === 'resolved' && <span className="text-xs font-mono text-slate-600">Appeal resolved · {opp.assessmentAppealOutcome?.replaceAll('_', ' ')}</span>}
+
                           {isOffered && (
                             <button
                               id="accept-offer-btn"
@@ -975,10 +983,10 @@ export const StudentPortal: React.FC = () => {
 
                   <button
                     onClick={handleCompleteAssessment}
-                    disabled={isSubmittingAssessment}
+                    disabled={isSubmittingAssessment || (selectedAssessmentOpp ? selectedAssessmentOpp.stage !== 'assessment_pending' : false)}
                     className="w-full sm:w-auto px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-mono font-black uppercase text-xs transition-all cursor-pointer flex items-center justify-center space-x-1.5"
                   >
-                    {isSubmittingAssessment ? (
+                    {selectedAssessmentOpp && selectedAssessmentOpp.stage !== 'assessment_pending' ? (\n                      <span>Assessment already submitted — use the appeal process below.</span>\n                    ) : isSubmittingAssessment ? (
                       <span>Validating & Recording Benchmark...</span>
                     ) : (
                       <>
