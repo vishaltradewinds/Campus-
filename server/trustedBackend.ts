@@ -809,8 +809,10 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
    case 'RESOLVE_ASSESSMENT_APPEAL':{
     role(actor,['super_admin']);
     const caseId=String(p.caseId||''),outcome=String(p.outcome||''),rationale=String(p.rationale||'').trim();
+    if(!RE.test(caseId))throw new Error('A valid assessment appeal case identifier is required');
     const casePath=nameOf('assessmentSafeguardCases',caseId),appeal=await must('assessmentSafeguardCases',caseId);
     if(appeal.requestType!=='appeal'||appeal.status!=='submitted')throw new Error('A submitted assessment appeal is required');
+    if(typeof appeal.originalReviewerUid!=='string'||!appeal.originalReviewerUid)throw new Error('The original assessment reviewer identity is missing; independent adjudication cannot be established');
     if(appeal.originalReviewerUid===input.actorUid)throw new Error('The original assessment reviewer cannot adjudicate this appeal');
     if(!['upheld','process_remediation_required','reassessment_offered'].includes(outcome)||rationale.length<30||rationale.length>2000)throw new Error('Independent appeal adjudication requires a supported outcome and 30 to 2,000 characters of rationale');
     const o=await must('opportunities',appeal.opportunityId);
