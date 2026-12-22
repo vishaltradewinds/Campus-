@@ -30,6 +30,7 @@ import { StudentConsentMatrix } from './StudentConsentMatrix';
 import { DataSovereigntySettings } from './DataSovereigntySettings';
 import { CareerPassportEvidencePanel } from './CareerPassportEvidencePanel';
 import confetti from 'canvas-confetti';
+import { getAssessmentRubric } from '../../lib/assessmentRubrics';
 
 interface DomainAssessmentTemplate {
   domainId: string;
@@ -865,13 +866,18 @@ export const StudentPortal: React.FC = () => {
 
                 <div>
                   <span className="text-[10px] font-mono font-bold uppercase text-slate-500 block mb-2">
-                    EVALUATION RUBRICS:
+                    EVALUATION RUBRIC · VERSION {getAssessmentRubric(selectedAssessmentTemplate.domainId).version}
                   </span>
-                  <div className="space-y-2">
-                    {selectedAssessmentTemplate.rubrics.map((r, i) => (
-                      <div key={i} className="p-2 bg-white border border-slate-200 text-xs font-mono flex items-center justify-between">
-                        <span className="text-slate-600">{r.criterion}</span>
-                        <span className="text-indigo-600 font-bold">{r.weight}</span>
+                  <div className="space-y-3">
+                    {getAssessmentRubric(selectedAssessmentTemplate.domainId).criteria.map((criterion) => (
+                      <div key={criterion.id} className="p-3 bg-white border border-slate-200 text-xs">
+                        <div className="flex items-center justify-between gap-2 font-mono">
+                          <span className="text-slate-700 font-bold">{criterion.label}</span>
+                          <span className="text-indigo-600 font-bold">{criterion.weight}%</span>
+                        </div>
+                        <p className="mt-2 text-slate-600"><strong>1 — Limited:</strong> {criterion.anchors[1]}</p>
+                        <p className="mt-1 text-slate-600"><strong>3 — Developing:</strong> {criterion.anchors[3]}</p>
+                        <p className="mt-1 text-slate-600"><strong>5 — Strong:</strong> {criterion.anchors[5]}</p>
                       </div>
                     ))}
                   </div>
