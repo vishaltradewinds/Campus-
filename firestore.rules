@@ -64,6 +64,17 @@ service cloud.firestore {
     }
     // Assessment response bodies are server-owned and retrieved only through the
     // consent-checking authenticated employer endpoint.
+    // Assessment safeguard cases contain restricted candidate requests and appeal grounds.
+    // Browser clients cannot manufacture or mutate cases; candidates and platform admins may read.
+    match /assessmentSafeguardCases/{caseId} {
+      allow read: if isSuperAdmin() || (hasRole('student') && resource.data.studentId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+    // Calibration sessions are published by the trusted admin workflow and are read-only to clients.
+    match /assessmentCalibrationSessions/{sessionId} {
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.participantUids.hasAny([request.auth.uid]));
+      allow create, update, delete: if false;
+    }
     match /assessmentSubmissions/{submissionId} {
       allow read, create, update, delete: if false;
     }
