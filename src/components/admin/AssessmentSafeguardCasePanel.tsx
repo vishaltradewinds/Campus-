@@ -1,0 +1,66 @@
+import React, { useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, Clock, ShieldCheck } from "lucide-react";
+import { useTalentNetwork } from "../../context/TalentNetworkContext";
+
+export const AssessmentSafeguardCasePanel: React.FC = () => {
+  const { assessmentSafeguardCases, resolveAssessmentAppeal, resolveAssessmentAccommodation } = useTalentNetwork();
+  const [selectedId, setSelectedId] = useState("");
+  const [outcome, setOutcome] = useState("");
+  const [rationale, setRationale] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const cases = useMemo(() => [...assessmentSafeguardCases].sort((a, b) => String(b.submittedAt || "").localeCompare(String(a.submittedAt || ""))), [assessmentSafeguardCases]);
+  const selected = cases.find(item => item.id === selectedId) || null;
+  const pending = cases.filter(item => item.status === "submitted");
+
+  const submitResolution = async () => {
+    if (!selected || selected.status !== "submitted") return;
+    setBusy(true); setFeedback("");
+    try {
+      if (selected.requestType === "appeal") {
+        if (!["upheld", "process_remediation_required", "reassessment_offered"].includes(outcome)) throw new Error("Select a valid appeal outcome.");
+        if (!selected.originalReviewerUid) throw new Error("Original reviewer identity is missing; escalate this case.");
+        await resolveAssessmentAppeal(selected.id, outcome as "upheld" | "process_remediation_required" | "reassessment_offered", rationale.trim());
+      } else {
+        if (!["approved", "alternative_offered", "not_supported"].includes(outcome)) throw new Error("Select a valid accommodation outcome.");
+        await resolveAssessmentAccommodation(selected.id, outcome as "approved" | "alternative_offered" | "not_supported", rationale.trim());
+      }
+      setFeedback("Resolution submitted. The case list will refresh from the authoritative record.");
+      setSelectedId(""); setOutcome(""); setRationale("");
+    } catch (error: any) { setFeedback(error?.message || "The resolution could not be submitted."); }
+    finally { setBusy(false); }
+  };
+
+  return <section className="space-y-5">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+      <div><h2 className="text-lg font-black uppercase text-slate-900">Assessment safeguards</h2><p className="text-xs text-slate-500">Restricted accommodation and appeal case handling · super-admin only</p></div>
+      <div className="flex gap-3 text-xs font-mono"><span className="text-amber-700">{pending.length} pending</span><span className="text-slate-500">{cases.length} total</span></div>
+    </div>
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+      <div className="space-y-2">
+        {cases.length === 0 && <div className="p-5 border border-dashed border-slate-300 text-sm text-slate-500">No assessment safeguard cases are currently visible.</div>}
+        {cases.map(item => <button key={item.id} onClick={() => { setSelectedId(item.id); setOutcome(""); setRationale(""); setFeedback(""); }} className={"w-full text-left p-4 border " + (selectedId === item.id ? "border-indigo-500 bg-indigo-50" : "border-slate-200 bg-white hover:bg-slate-50")}>
+          <div className="flex items-center justify-between gap-2"><span className="font-bold text-xs uppercase text-slate-900">{item.requestType} · {item.category.replace(/_/g, " ")}</span><span className={"text-[10px] uppercase font-mono " + (item.status === "submitted" ? "text-amber-700" : "text-emerald-700")}>{item.status}</span></div>
+          <div className="mt-2 text-xs text-slate-700">{item.details}</div>
+          <div className="mt-2 text-[10px] font-mono text-slate-500">Candidate {item.studentId} · Opportunity {item.opportunityId} · {item.submittedAt}</div>
+        </button>)}
+      </div>
+      <div className="border border-slate-200 bg-white p-5 space-y-4">
+        {!selected ? <div className="text-sm text-slate-500">Select a case to review its request and record an outcome.</div> : <>
+          <div className="flex items-center gap-2 text-xs font-bold uppercase text-slate-900"><ShieldCheck className="w-4 h-4 text-indigo-600" />Case review</div>
+          <div className="grid grid-cols-2 gap-2 text-[11px] font-mono text-slate-600"><div>Case: {selected.id}</div><div>Type: {selected.requestType}</div><div>Candidate: {selected.studentId}</div><div>Employer: {selected.employerId}</div></div>
+          <div className="p-3 bg-slate-50 border border-slate-200 text-sm text-slate-800">{selected.details}</div>
+          {selected.status === "resolved" ? <div className="space-y-2"><div className="text-xs font-bold uppercase text-emerald-700 flex items-center gap-2"><CheckCircle2 className="w-4 h-4" />{selected.outcome?.replace(/_/g, " ")}</div><p className="text-sm text-slate-700 whitespace-pre-wrap">{selected.rationale}</p><p className="text-[10px] text-slate-500">Resolved {selected.resolvedAt || "—"} · {selected.resolvedBy || selected.adjudicatorUid || "administrator"}</p></div> : <>
+            {selected.requestType === "appeal" && <div className="p-3 border border-amber-200 bg-amber-50 text-xs text-amber-900"><AlertTriangle className="inline w-4 h-4 mr-1" />Original reviewer: {selected.originalReviewerUid || "missing"}. Trusted backend rejects self-adjudication and missing reviewer identity.</div>}
+            <label className="block text-xs font-bold uppercase text-slate-700">Outcome<select value={outcome} onChange={e => setOutcome(e.target.value)} className="mt-1 w-full border border-slate-300 p-2 bg-white text-sm"><option value="">Select outcome</option>{selected.requestType === "appeal" ? <><option value="upheld">Uphold original decision</option><option value="process_remediation_required">Process remediation required</option><option value="reassessment_offered">Reassessment offered</option></> : <><option value="approved">Approved</option><option value="alternative_offered">Alternative offered</option><option value="not_supported">Not supported</option></>}</select></label>
+            <label className="block text-xs font-bold uppercase text-slate-700">Reasoned response<textarea value={rationale} onChange={e => setRationale(e.target.value)} rows={5} maxLength={selected.requestType === "appeal" ? 2000 : 1500} placeholder="Record a clear, candidate-appropriate explanation and next steps." className="mt-1 w-full border border-slate-300 p-2 text-sm" /></label>
+            <div className="text-[10px] text-slate-500">{rationale.trim().length} characters · minimum {selected.requestType === "appeal" ? 30 : 20}. Accommodation outcomes record the administrative response; they do not attest that an adjustment has been fulfilled.</div>
+            <button disabled={busy || !outcome || rationale.trim().length < (selected.requestType === "appeal" ? 30 : 20) || (selected.requestType === "appeal" && !selected.originalReviewerUid)} onClick={submitResolution} className="px-4 py-2 bg-indigo-600 text-white text-xs font-bold uppercase disabled:opacity-40">{busy ? "Submitting…" : "Record resolution"}</button>
+          </>}
+        </>}
+        {feedback && <p className="text-xs text-indigo-700" role="status">{feedback}</p>}
+      </div>
+    </div>
+    <p className="text-[10px] text-slate-500 flex items-center gap-1"><Clock className="w-3 h-3" />Case content is restricted. Do not copy diagnoses or unnecessary sensitive health details into case notes.</p>
+  </section>;
+};
