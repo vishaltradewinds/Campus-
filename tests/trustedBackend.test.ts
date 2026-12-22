@@ -211,7 +211,7 @@ test('joining is the placement outcome; accepting an offer does not mark the stu
 test('canonical recruitment transition matrix accepts every permitted edge', async () => {
   const cases = [
     ['invited','assessment_pending','emp-1', { nextStage: 'assessment_pending' }],
-    ['assessment_pending','assessment_completed','stu-1', { nextStage: 'assessment_completed', meta: { assessmentResponse: 'I would validate the requirements, identify constraints, propose a measurable solution, test the result, and document the evidence and trade-offs.', assessmentTemplateId: 'engineering' } }],
+    ['assessment_pending','assessment_completed','stu-1', { nextStage: 'assessment_completed', meta: { assessmentResponse: 'I would validate the requirements, identify constraints, propose a measurable solution, test the result, and document the evidence and trade-offs.', assessmentTemplateId: 'eng-mech' } }],
     ['assessment_completed','shortlisted','emp-1', { nextStage: 'shortlisted' }],
     ['shortlisted','interviewing','emp-1', { nextStage: 'interviewing' }],
     ['interviewing','offered','emp-1', { nextStage: 'offered', meta: { offer: { salaryLPA: 8, terms: 'Test offer' } } }],
@@ -227,7 +227,7 @@ test('canonical recruitment transition matrix accepts every permitted edge', asy
 
   for (let i = 0; i < cases.length; i += 1) {
     const [from, , actorUid, payload] = cases[i];
-    installMock({
+    const calls = installMock({
       [`users/${actorUid}`]: { role: actorUid.startsWith('stu-') ? 'student' : 'employer' },
       ...(actorUid.startsWith('stu-') ? {} : { 'employers/emp-1': { verificationStatus: 'verified' } }),
       'opportunities/opp-matrix': {
@@ -246,6 +246,14 @@ test('canonical recruitment transition matrix accepts every permitted edge', asy
     await assert.doesNotReject(() => backend.executeRecruitmentTransition({
       actorUid, requestId: `matrix-${i.toString().padStart(2, '0')}`, action: 'ADVANCE_CANDIDATE_STAGE', payload: { opportunityId: 'opp-matrix', ...payload },
     }));
+    if (payload.nextStage === 'assessment_completed') {
+      const commit = calls.find(call => call.url.includes(':commit')); assert.ok(commit);
+      const writes = JSON.parse(String(commit?.init?.body)).writes;
+      const submission = writes.find((write: any) => String(write.update?.name || '').includes('/assessmentSubmissions/'));
+      const snapshot = submission?.update?.fields?.rubricSnapshot?.mapValue?.fields;
+      assert.equal(snapshot?.version?.stringValue, '1.0.0');
+      assert.equal(snapshot?.criteria?.arrayValue?.values?.length, 3);
+    }
   }
 });
 
@@ -1403,4 +1411,21 @@ test('SUBMIT_CONSENT rejects an opportunity whose employer does not match its ca
     payload: { opportunityId: 'opportunity-consent-mismatch', consented: true },
   }), /Opportunity employer does not match its campaign/);
   assert.equal(calls.some(call => call.url.includes(':commit')), false);
+});
+
+
+test('assessment submission rejects templates without an approved published rubric', async () => {
+  installMock({
+    'users/stu-1': { role: 'student' },
+    'opportunities/opp-unapproved-rubric': { id: 'opp-unapproved-rubric', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'assessment_pending', consentedAt: '2026-12-21T12:00:00.000Z' },
+    'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
+    'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1', funnel: {} },
+  });
+  await assert.rejects(() => backend.executeRecruitmentTransition({
+    actorUid: 'stu-1', requestId: 'rubric-reject-1', action: 'ADVANCE_CANDIDATE_STAGE',
+    payload: { opportunityId: 'opp-unapproved-rubric', nextStage: 'assessment_completed', meta: {
+      assessmentResponse: 'I would validate requirements, identify constraints, propose a measurable solution, test it and document evidence and trade-offs.',
+      assessmentTemplateId: 'unapproved-template',
+    } },
+  }), /Unsupported assessment template/);
 });
