@@ -84,7 +84,7 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /requirements/{requirementId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid);
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid);
       allow create, update, delete: if false;
     }
     match /campaigns/{campaignId} {
@@ -92,7 +92,7 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /calls/{callId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid);
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid) || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid);
       allow create, update, delete: if false;
     }
     match /opportunities/{opportunityId} {
