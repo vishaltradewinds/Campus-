@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { Employer, Institution, StudentCareerPassport, RecruitmentCampaign, CallForTalent, UserRole } from '../../types';
 import { CareerEvidenceReviewPanel } from './CareerEvidenceReviewPanel';
+import { AssessmentSafeguardCasePanel } from './AssessmentSafeguardCasePanel';
 
 export const SuperAdminPortal: React.FC = () => {
   const { 
@@ -53,7 +54,7 @@ export const SuperAdminPortal: React.FC = () => {
     updateStudentPlatformVerification,
   } = useTalentNetwork();
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'verification_queue' | 'users' | 'employers' | 'institutions' | 'students' | 'campaigns' | 'calls' | 'liquidity_balancer'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'verification_queue' | 'users' | 'employers' | 'institutions' | 'students' | 'campaigns' | 'calls' | 'liquidity_balancer' | 'assessment_safeguards'>('overview');
   const [searchTerm, setSearchTerm] = useState('');
   const [provisioningLoading, setProvisioningLoading] = useState(false);
   const [selectedUserToProvision, setSelectedUserToProvision] = useState<string | null>(null);
@@ -230,6 +231,7 @@ export const SuperAdminPortal: React.FC = () => {
           { id: 'students', label: 'Students & Candidates', count: students.length },
           { id: 'campaigns', label: 'Hiring Drives', count: campaigns.length },
           { id: 'calls', label: 'College Invitations', count: callsForTalent.length },
+          { id: 'assessment_safeguards', label: 'Assessment Safeguards', count: null },
           { id: 'liquidity_balancer', label: 'Liquidity & Demand Heatmap', count: 'LIVE' },
         ].map((tab) => (
           <button
@@ -254,6 +256,8 @@ export const SuperAdminPortal: React.FC = () => {
           </button>
         ))}
       </div>
+
+      {activeTab === 'assessment_safeguards' && <AssessmentSafeguardCasePanel />}
 
       {/* TAB 1: OVERVIEW */}
       {activeTab === 'overview' && (
