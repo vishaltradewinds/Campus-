@@ -20,7 +20,7 @@ export interface AssessmentSafeguardCase {
   id: string; opportunityId: string; studentId: string; employerId: string; campaignId: string;
   requestType: 'accommodation' | 'appeal'; category: string; details: string;
   status: 'submitted' | 'resolved'; submittedAt: string; outcome?: string; rationale?: string;
-  resolvedAt?: string; resolvedBy?: string; adjudicatorUid?: string; originalReviewerUid?: string;
+  resolvedAt?: string; resolvedBy?: string; adjudicatorUid?: string; originalReviewerUid?: string; fulfilment?: AssessmentSafeguardFulfilment;
 }
 
 interface TalentNetworkContextType {
