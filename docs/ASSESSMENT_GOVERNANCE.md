@@ -49,11 +49,11 @@ These are explicit implementation and operational acceptance gaps. Do not claim 
 Before assessment outcomes are used as a formal hiring gate, retain approved rubric/template versions, candidate disclosure evidence, accessibility review, reviewer training/calibration evidence, conflict handling, appeal procedure, access-control qualification, retention/deletion schedule, and end-to-end tests proving consent revocation blocks subsequent response retrieval.
 
 
-## 7. Retention and deletion control — approval required
+## 8. Retention and deletion control — approval required
 
 No assessment-response, rubric snapshot, safeguard-case, appeal-rationale, calibration-attendance, or accommodation-fulfilment retention duration is configured by this change. The platform must not invent a statutory or business retention period. Before automated deletion or anonymisation is enabled, the product owner, privacy/legal owner, and security owner must approve a versioned schedule that identifies each record class, purpose, lawful basis, start event, duration, legal-hold exception, deletion/anonymisation method, backup expiry, audit evidence, and candidate access/notice. Until that approval is recorded and implemented, automated destructive deletion remains disabled; access controls and data minimisation remain in force. This is an explicit release-blocking governance dependency, not evidence of completed retention compliance.
 
-## 8. Operational evidence limitations
+## 9. Operational evidence limitations
 
 - Calibration attendance is a participant self-attestation, not verified physical or virtual attendance.
 - Shared-example review is a super-admin decision recorded against the complete immutable reference set; provenance and pedagogical validity still require independent operational review.
