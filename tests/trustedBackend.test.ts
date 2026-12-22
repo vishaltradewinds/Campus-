@@ -233,11 +233,11 @@ test('canonical recruitment transition matrix accepts every permitted edge', asy
       'opportunities/opp-matrix': {
         id: 'opp-matrix', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1',
         campaignId: 'camp-1', stage: from,
-        ...(actorUid.startsWith('stu-') ? {} : { consentedAt: '2026-12-21T12:00:00.000Z' }),
+        consentedAt: '2026-12-21T12:00:00.000Z',
         ...(['accepted','joined'].includes(payload.nextStage) ? { offerRecordId: 'offer-matrix' } : {}),
       },
       'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1', funnel: {} },
-      ...(actorUid.startsWith('stu-') ? {} : { 'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } } }),
+      'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
       ...(['accepted','joined'].includes(payload.nextStage) ? {
         ...(payload.nextStage === 'joined' ? { 'students/stu-1': { placementStatus: 'in_process', campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } } } : {}),
         'offers/offer-matrix': { id: 'offer-matrix', opportunityId: 'opp-matrix', employerId: 'emp-1', studentId: 'stu-1', salaryLPA: 8, status: payload.nextStage === 'joined' ? 'accepted' : 'issued' },
