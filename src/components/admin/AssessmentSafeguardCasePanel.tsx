@@ -17,7 +17,7 @@ export const AssessmentSafeguardCasePanel: React.FC = () => {
   const [disputeBusy, setDisputeBusy] = useState(false);
   const cases = useMemo(() => [...assessmentSafeguardCases].sort((a, b) => String(b.submittedAt || "").localeCompare(String(a.submittedAt || ""))), [assessmentSafeguardCases]);
   const selected = cases.find(item => item.id === selectedId) || null;
-  const pending = cases.filter(item => item.status === "submitted");
+  const pending = cases.filter(item => item.status === "submitted" || (item.requestType === "accommodation" && item.fulfilment?.status === "candidate_disputed" && !item.fulfilment.disputeResolution));
 
   const submitResolution = async () => {
     if (!selected || selected.status !== "submitted") return;
@@ -88,7 +88,7 @@ export const AssessmentSafeguardCasePanel: React.FC = () => {
       <div className="space-y-2">
         {cases.length === 0 && <div className="p-5 border border-dashed border-slate-300 text-sm text-slate-500">No assessment safeguard cases are currently visible.</div>}
         {cases.map(item => <button key={item.id} onClick={() => { setSelectedId(item.id); setOutcome(""); setRationale(""); setFeedback(""); }} className={"w-full text-left p-4 border " + (selectedId === item.id ? "border-indigo-500 bg-indigo-50" : "border-slate-200 bg-white hover:bg-slate-50")}>
-          <div className="flex items-center justify-between gap-2"><span className="font-bold text-xs uppercase text-slate-900">{item.requestType} · {item.category.replace(/_/g, " ")}</span><span className={"text-[10px] uppercase font-mono " + (item.status === "submitted" ? "text-amber-700" : "text-emerald-700")}>{item.status}</span></div>
+          <div className="flex items-center justify-between gap-2"><span className="font-bold text-xs uppercase text-slate-900">{item.requestType} · {item.category.replace(/_/g, " ")}</span><span className={"text-[10px] uppercase font-mono " + (item.status === "submitted" || (item.fulfilment?.status === "candidate_disputed" && !item.fulfilment.disputeResolution) ? "text-amber-700" : "text-emerald-700")}>{item.fulfilment?.status === "candidate_disputed" && !item.fulfilment.disputeResolution ? "dispute follow-up" : item.status}</span></div>
           <div className="mt-2 text-xs text-slate-700">{item.details}</div>
           <div className="mt-2 text-[10px] font-mono text-slate-500">Candidate {item.studentId} · Opportunity {item.opportunityId} · {item.submittedAt}</div>
         </button>)}
