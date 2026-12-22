@@ -1590,6 +1590,30 @@ test('super admin adjudicates a candidate-disputed accommodation fulfilment and 
   assert.equal(receipt.update.fields.fulfilment.mapValue.fields.disputeResolution.mapValue.fields.adjudicatorUid.stringValue, 'admin-2');
 });
 
+test('only a super admin can adjudicate an accommodation dispute and an adjudication cannot be repeated', async () => {
+  const crypto = await import('node:crypto');
+  const caseId = crypto.createHash('sha256').update('assessment-safeguard:opp-accommodation-dispute:stu-1:accommodation:dispute-1').digest('hex');
+  installMock({ 'users/emp-1': { role: 'employer' } });
+  await assert.rejects(
+    () => backend.executeRecruitmentTransition({ actorUid: 'emp-1', requestId: 'dispute-denied-1', action: 'RESOLVE_ASSESSMENT_ACCOMMODATION_DISPUTE', payload: { caseId, outcome: 'remediation_required', rationale: 'This review rationale is sufficiently long to pass the client-side length check.' } }),
+    /not authorized/
+  );
+  const calls = installMock({
+    'users/admin-2': { role: 'super_admin' },
+    'opportunities/opp-accommodation-dispute': { id: 'opp-accommodation-dispute', studentId: 'stu-1', employerId: 'emp-1', assessmentAccommodationCaseId: caseId },
+    [`assessmentSafeguardCases/${caseId}`]: {
+      id: caseId, requestType: 'accommodation', status: 'resolved', outcome: 'approved',
+      opportunityId: 'opp-accommodation-dispute', studentId: 'stu-1', employerId: 'emp-1',
+      fulfilment: { status: 'candidate_disputed', employerUid: 'emp-1', candidateUid: 'stu-1', details: 'Delivery report.', reportedAt: '2026-12-22T00:00:00.000Z', attestationType: 'employer_delivery_attestation', candidateResponse: 'not_confirmed', disputeResolution: { outcome: 'remediation_required', rationale: 'Already reviewed.', adjudicatorUid: 'admin-1', adjudicatedAt: '2026-12-22T00:00:00.000Z', independentReview: true } },
+    },
+  });
+  await assert.rejects(
+    () => backend.executeRecruitmentTransition({ actorUid: 'admin-2', requestId: 'dispute-repeat-1', action: 'RESOLVE_ASSESSMENT_ACCOMMODATION_DISPUTE', payload: { caseId, outcome: 'delivery_confirmed', rationale: 'A second adjudication should not overwrite the first immutable outcome.' } }),
+    /already been adjudicated/
+  );
+  assert.equal(calls.filter(call => call.url.includes(':commit')).length, 0);
+});
+
 test('candidate accommodation and appeal requests are bound to their own opportunity', async () => {
   const calls = installMock({
     'users/stu-1': { role: 'student' },
