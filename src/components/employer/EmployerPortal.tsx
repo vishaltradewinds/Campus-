@@ -94,7 +94,7 @@ export const EmployerPortal: React.FC = () => {
   const [assessmentReviewDecision, setAssessmentReviewDecision] = useState<'' | 'pass' | 'fail'>('');
   const [assessmentReviewNotes, setAssessmentReviewNotes] = useState('');
   const [assessmentReviewError, setAssessmentReviewError] = useState<string | null>(null);
-  const [assessmentSubmission, setAssessmentSubmission] = useState<{ templateId: string; responseText: string; submittedAt: string; responseHash: string } | null>(null);
+  const [assessmentSubmission, setAssessmentSubmission] = useState<{ templateId: string; rubricSnapshot?: { version: string; title: string; criteria: Array<{ id: string; label: string; weight: number; anchors: { 1: string; 3: string; 5: string } }> } | null; responseText: string; submittedAt: string; responseHash: string } | null>(null);
   const [assessmentSubmissionLoading, setAssessmentSubmissionLoading] = useState(false);
 
   const activeRequirement =
@@ -1433,7 +1433,7 @@ export const EmployerPortal: React.FC = () => {
             </div>
             <form onSubmit={handleSubmitAssessmentReview} className="p-5 space-y-4">
               <p className="text-xs text-slate-600">Review the candidate's submitted work against the campaign requirements. The score and decision below are entered by the employer reviewer; the platform does not infer a score from response length.</p>
-              {activeRequirement?.assessmentRequirements?.length ? (
+              {assessmentSubmission?.rubricSnapshot?.criteria?.length ? (
                 <div className="p-3 border border-slate-200">
                   <div className="text-[10px] font-mono font-bold uppercase text-slate-500 mb-2">Campaign assessment criteria</div>
                   <ul className="list-disc pl-5 space-y-1 text-xs text-slate-700">{activeRequirement.assessmentRequirements.map((criterion, index) => <li key={index}>{criterion}</li>)}</ul>
@@ -1443,7 +1443,7 @@ export const EmployerPortal: React.FC = () => {
                 <div className="p-3 border border-slate-200 text-xs font-mono text-slate-500">Loading consent-authorized assessment response…</div>
               ) : assessmentSubmission ? (
                 <div className="p-3 border border-slate-300 bg-slate-50 space-y-2">
-                  <div className="text-[10px] font-mono uppercase text-slate-500">Template: {assessmentSubmission.templateId} · Submitted {new Date(assessmentSubmission.submittedAt).toLocaleString()}</div>
+                  <div className="text-[10px] font-mono uppercase text-slate-500">Template: {assessmentSubmission.rubricSnapshot?.title || assessmentSubmission.templateId} · Rubric v{assessmentSubmission.rubricSnapshot?.version || "legacy"} · Submitted {new Date(assessmentSubmission.submittedAt).toLocaleString()}</div>
                   <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-xs font-sans text-slate-800">{assessmentSubmission.responseText}</pre>
                 </div>
               ) : (
