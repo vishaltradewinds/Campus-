@@ -1523,6 +1523,26 @@ test('candidate accommodation and appeal requests are bound to their own opportu
   assert.equal(writes.find((write: any) => String(write.update?.name || '').endsWith('/opportunities/opp-accommodation')).update.fields.assessmentAccommodationStatus.stringValue, 'submitted');
 });
 
+test('assessment appeal resolution creates a candidate-owned rationale receipt', async () => {
+  const crypto = await import('node:crypto');
+  const caseId = crypto.createHash('sha256').update('assessment-safeguard:opp-appeal-receipt:stu-1:appeal:appeal-receipt-1').digest('hex');
+  const calls = installMock({
+    'users/admin-2': { role: 'super_admin' },
+    'opportunities/opp-appeal-receipt': { id: 'opp-appeal-receipt', studentId: 'stu-1', employerId: 'emp-1', assessmentAppealCaseId: caseId },
+    [`assessmentSafeguardCases/${caseId}`]: { id: caseId, requestType: 'appeal', status: 'submitted', opportunityId: 'opp-appeal-receipt', studentId: 'stu-1', employerId: 'emp-1', originalReviewerUid: 'emp-1' },
+  });
+  await backend.executeRecruitmentTransition({
+    actorUid: 'admin-2', requestId: 'appeal-receipt-resolve-1', action: 'RESOLVE_ASSESSMENT_APPEAL',
+    payload: { caseId, outcome: 'upheld', rationale: 'The original review is upheld after an independent review of the submitted evidence and process record.' },
+  });
+  const commit = calls.find(call => call.url.includes(':commit')); assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  const receipt = writes.find((write: any) => String(write.update?.name || '').endsWith(`/assessmentSafeguardCandidateReceipts/${caseId}`));
+  assert.ok(receipt, 'candidate receipt must be committed atomically with the case and opportunity');
+  assert.equal(receipt.update.fields.studentId.stringValue, 'stu-1');
+  assert.equal(receipt.update.fields.rationale.stringValue, 'The original review is upheld after an independent review of the submitted evidence and process record.');
+});
+
 test('assessment appeal adjudication requires a different super admin from the original reviewer', async () => {
   const crypto = await import('node:crypto');
   const caseId = crypto.createHash('sha256').update('assessment-safeguard:opp-appeal:stu-1:appeal:appeal-submit-1').digest('hex');
