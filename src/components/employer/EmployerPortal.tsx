@@ -49,6 +49,7 @@ export const EmployerPortal: React.FC = () => {
     sendCallForTalent,
     resolveCallCounter,
     reviewCandidateAssessment,
+    recordCalibrationAttendance,
     advanceCandidateStage,
   } = useTalentNetwork();
 
@@ -272,6 +273,18 @@ export const EmployerPortal: React.FC = () => {
     } catch (error) {
       console.error('Assessment review failed', error);
       setAssessmentReviewError('Assessment review could not be saved. Refresh the opportunity and retry.');
+    }
+  };
+
+  const handleAttestCalibrationAttendance = async () => {
+    const sessionId = assessmentCalibrationSessionId.trim();
+    if (sessionId.length < 8) { setAssessmentReviewError('Enter a valid published calibration session ID first.'); return; }
+    try {
+      await recordCalibrationAttendance(sessionId);
+      setAssessmentReviewError(null);
+      setCallSuccessMessage('Calibration attendance self-attestation recorded. This is not independent proof of attendance.');
+    } catch {
+      setAssessmentReviewError('Attendance could not be recorded. Confirm that you are a listed participant in this published session.');
     }
   };
 
@@ -1516,6 +1529,8 @@ export const EmployerPortal: React.FC = () => {
               <label className="block text-xs font-mono font-bold">Calibration session reference
                 <input value={assessmentCalibrationSessionId} onChange={(event) => setAssessmentCalibrationSessionId(event.target.value)} minLength={8} maxLength={128} required placeholder="Enter the published calibration session ID" className="w-full mt-1 p-2 border border-slate-300 bg-white text-xs" />
               </label>
+              <button type="button" onClick={handleAttestCalibrationAttendance} disabled={assessmentCalibrationSessionId.trim().length < 8} className="px-3 py-2 border border-indigo-300 text-indigo-700 text-xs font-mono uppercase">Record my attendance attestation</button>
+              <p className="text-[10px] text-slate-500">This records your own attestation against the published session. It does not independently verify physical or virtual attendance.</p>
               <label className="block text-xs font-mono font-bold">Review notes
                 <textarea value={assessmentReviewNotes} onChange={(e) => setAssessmentReviewNotes(e.target.value)} minLength={10} maxLength={2000} rows={4} required placeholder="Record evidence-based observations against the assessment criteria..." className="w-full mt-1 p-2 border border-slate-300 bg-white text-xs" />
               </label>
