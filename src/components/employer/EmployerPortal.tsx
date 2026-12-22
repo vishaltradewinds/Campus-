@@ -1138,6 +1138,9 @@ export const EmployerPortal: React.FC = () => {
                         Profile
                       </button>
 
+                      {!visibilityDenied && activeOpp?.assessmentAccommodationStatus === 'submitted' && (
+                        <span className="px-2 py-1 text-[10px] font-mono font-bold uppercase border border-amber-300 text-amber-800">Accommodation request · action required</span>
+                      )}
                       {!visibilityDenied && activeOpp && activeOpp.stage === 'assessment_completed' && activeOpp.assessmentStatus !== 'reviewed' && (
                         <button
                           onClick={() => handleOpenAssessmentReview({ opportunity: activeOpp, studentName: student.name, institutionName: student.institutionName, role: activeOpp.role || activeRequirement?.role || 'Candidate Assessment' })}
