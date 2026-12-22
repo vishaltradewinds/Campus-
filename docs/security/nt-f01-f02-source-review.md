@@ -200,3 +200,14 @@ Inspected `server.ts` and `server/trustedBackend.ts` at the source checkpoint ab
 Added `docs/ASSESSMENT_GOVERNANCE.md` and expanded the AI hiring and privacy policies. These documents define rubric versioning, anchored criteria, reviewer calibration, candidate accommodation and appeal, and retention/deletion expectations. They explicitly distinguish the existing numeric pass/fail review and four-dimension interview scorecard from the controls not yet implemented. No standardized assessment validity or psychometric assurance is claimed.
 
 **Disposition:** source access gap closed in rules and regression coverage added; assessment policy baseline documented with implementation gaps explicit; external IAM, provider, retention-owner, independent-review and operational evidence remain open. PR #42 remains draft/open/unmerged and Production HOLD.
+
+## Additional source hardening — 22 Dec 2026
+
+**Exact code checkpoint:** `0117b0ff019de00377ee329d0992c96fbb6a78f1` (existing PR branch).
+
+- Employer-owned Firestore `requirements` and `calls` reads now require a current verified employer profile in addition to ownership. Regression coverage was added for pending, rejected, missing, and verified employer states, covering direct reads and employer-scoped queries.
+- The interview scorecard's former culture-alignment/work-ethic criterion is replaced with role-specific judgment and evidence use. The vague culture-fit proxy has been removed from the scorecard state and UI.
+- The `borderline` scorecard recommendation was removed because the existing handler maps every non-`no_hire` recommendation to an offer transition. The remaining explicit outcomes are strong hire, hire, and no hire; no ambiguous borderline choice can silently trigger an offer.
+- Scorecard feedback labels now match the role-specific criterion. This remains a human-entered scorecard, not a standardized or psychometrically validated assessment.
+
+The policy and implementation-status documents were updated afterward. No tests, builds, emulator runs, or GitHub Actions results were used as acceptance evidence. Validation remains deferred until the engineering batch is complete. PR remains draft/open/unmerged; Production HOLD.
