@@ -618,7 +618,7 @@ export async function provisionCandidateProjection(input:CandidateProjectionRequ
  }catch(e){await rollback(t);throw e;}});
 }
 
-export type RecruitmentTransitionAction='CREATE_REQUIREMENT_CAMPAIGN'|'SEND_CALLS'|'RESPOND_CALL'|'RESOLVE_CALL_COUNTER'|'PUBLISH_ASSESSMENT_CALIBRATION_SESSION'|'REVIEW_ASSESSMENT'|'SUBMIT_ASSESSMENT_SAFEGUARD_REQUEST'|'RESOLVE_ASSESSMENT_APPEAL'|'RESOLVE_ASSESSMENT_ACCOMMODATION'|'ACTIVATE_STUDENTS'|'SUBMIT_CONSENT'|'UPDATE_CONSENT_SCOPE'|'GLOBAL_CONSENT'|'ADVANCE_CANDIDATE_STAGE';
+export type RecruitmentTransitionAction='CREATE_REQUIREMENT_CAMPAIGN'|'SEND_CALLS'|'RESPOND_CALL'|'RESOLVE_CALL_COUNTER'|'PUBLISH_ASSESSMENT_CALIBRATION_SESSION'|'RECORD_CALIBRATION_ATTENDANCE'|'REVIEW_CALIBRATION_EXAMPLES'|'REVIEW_ASSESSMENT'|'SUBMIT_ASSESSMENT_SAFEGUARD_REQUEST'|'RESOLVE_ASSESSMENT_APPEAL'|'RESOLVE_ASSESSMENT_ACCOMMODATION'|'ACTIVATE_STUDENTS'|'SUBMIT_CONSENT'|'UPDATE_CONSENT_SCOPE'|'GLOBAL_CONSENT'|'ADVANCE_CANDIDATE_STAGE';
 export interface RecruitmentTransitionRequest { actorUid:string; requestId:string; action:RecruitmentTransitionAction; payload:Record<string,any> }
 export interface RecruitmentTransitionResult { replayed:boolean; auditEventId:string; ids:string[] }
 const auditId=(i:RecruitmentTransitionRequest)=>hash(`${i.requestId}:${i.actorUid}:${i.action}`);
@@ -751,6 +751,35 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     const session={id:sessionId,templateId,rubricVersion:version,sharedExampleRefs:exampleRefs.map((ref:any)=>String(ref).trim()),participantUids,facilitatorUid:input.actorUid,status:'published',publishedAt:now,immutable:true};
     writes.push({name:sessionPath,data:session});ids.push(sessionId);break;
    }
+   case 'RECORD_CALIBRATION_ATTENDANCE':{
+    role(actor,['employer']);await requireEmployer();
+    const sessionId=String(p.sessionId||'').trim();
+    if(!RE.test(sessionId))throw new Error('A valid calibration session ID is required');
+    const session=await must('assessmentCalibrationSessions',sessionId);
+    if(session.status!=='published'||!Array.isArray(session.participantUids)||!session.participantUids.includes(input.actorUid))throw new Error('Only a listed participant may attest attendance for a published calibration session');
+    const attendanceId=hash(`calibration-attendance:${sessionId}:${input.actorUid}`);
+    const attendancePath=nameOf('assessmentCalibrationAttendance',attendanceId);
+    if(await readTx(attendancePath,t))throw new Error('Calibration attendance attestation already exists and is immutable');
+    writes.push({name:attendancePath,data:{id:attendanceId,sessionId,participantUid:input.actorUid,attestedAt:now,attestationType:'participant_self_attestation',immutable:true}});
+    ids.push(attendanceId,sessionId);break;
+   }
+   case 'REVIEW_CALIBRATION_EXAMPLES':{
+    role(actor,['super_admin']);
+    const sessionId=String(p.sessionId||'').trim(),reviews=Array.isArray(p.exampleReviews)?p.exampleReviews:[];
+    if(!RE.test(sessionId))throw new Error('A valid calibration session ID is required');
+    const session=await must('assessmentCalibrationSessions',sessionId);
+    if(session.status!=='published'||!Array.isArray(session.sharedExampleRefs)||reviews.length!==session.sharedExampleRefs.length)throw new Error('Every published shared example must receive an independent quality review');
+    const normalized=session.sharedExampleRefs.map((ref:string)=>{
+      const item=reviews.find((entry:any)=>entry?.exampleRef===ref),decision=String(item?.decision||''),notes=String(item?.notes||'').trim();
+      if(!['accepted','rework_required'].includes(decision)||notes.length<20||notes.length>1000)throw new Error('Each shared example requires an accepted/rework decision and 20–1,000 characters of review notes');
+      return {exampleRef:ref,decision,notes};
+    });
+    const reviewPath=nameOf('assessmentCalibrationExampleReviews',sessionId);
+    if(await readTx(reviewPath,t))throw new Error('Calibration example quality review is immutable once recorded');
+    const overall=normalized.every(item=>item.decision==='accepted')?'approved':'rework_required';
+    writes.push({name:reviewPath,data:{id:sessionId,sessionId,reviewedBy:input.actorUid,reviewedAt:now,templateId:session.templateId,rubricVersion:session.rubricVersion,overallStatus:overall,exampleReviews:normalized,immutable:true}});
+    ids.push(sessionId);break;
+   }
    case 'REVIEW_ASSESSMENT':{
     role(actor,['employer']);await requireEmployer();
     const o=await must('opportunities',String(p.opportunityId||''));
@@ -770,6 +799,11 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     const calibrationSession=await must('assessmentCalibrationSessions',calibrationSessionId);
     const rubric=submission.rubricSnapshot;
     if(calibrationSession.status!=='published'||calibrationSession.templateId!==submission.templateId||calibrationSession.rubricVersion!==rubric?.version||!Array.isArray(calibrationSession.participantUids)||!calibrationSession.participantUids.includes(input.actorUid))throw new Error('Reviewer is not an authorized participant in a published calibration session for this exact rubric version');
+    const attendanceId=hash(`calibration-attendance:${calibrationSessionId}:${input.actorUid}`);
+    const attendance=await must('assessmentCalibrationAttendance',attendanceId);
+    if(attendance.participantUid!==input.actorUid||attendance.sessionId!==calibrationSessionId||attendance.attestationType!=='participant_self_attestation')throw new Error('Reviewer attendance attestation is missing or invalid');
+    const exampleReview=await must('assessmentCalibrationExampleReviews',calibrationSessionId);
+    if(exampleReview.overallStatus!=='approved'||exampleReview.templateId!==submission.templateId||exampleReview.rubricVersion!==rubric?.version)throw new Error('Calibration shared examples have not passed quality review for this exact rubric version');
     const suppliedScores=Array.isArray(p.criterionScores)?p.criterionScores:[];
     if(!rubric||!Array.isArray(rubric.criteria)||!rubric.criteria.length||!['pass','fail'].includes(decision)||notes.length<10||notes.length>2000)throw new Error('Assessment review requires a published rubric, pass/fail decision, and meaningful review notes');
     if(suppliedScores.length!==rubric.criteria.length)throw new Error('Every published assessment criterion must receive an anchored score and evidence note');
