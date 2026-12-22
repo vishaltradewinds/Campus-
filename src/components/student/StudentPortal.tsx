@@ -137,6 +137,7 @@ export const StudentPortal: React.FC = () => {
     currentStudent,
     studentOpportunities,
     advanceCandidateStage,
+    submitAssessmentSafeguardRequest,
     updateStudentAvailability,
   } = useTalentNetwork();
 
@@ -178,6 +179,11 @@ export const StudentPortal: React.FC = () => {
   const [diagnosticResult, setDiagnosticResult] = useState<string | null>(null);
   const [assessmentDoneMsg, setAssessmentDoneMsg] = useState<string | null>(null);
   const [assessmentErrorMsg, setAssessmentErrorMsg] = useState<string | null>(null);
+  const [safeguardCategory, setSafeguardCategory] = useState('accessibility');
+  const [safeguardDetails, setSafeguardDetails] = useState('');
+  const [safeguardMessage, setSafeguardMessage] = useState<string | null>(null);
+  const [safeguardError, setSafeguardError] = useState<string | null>(null);
+  const [safeguardSubmitting, setSafeguardSubmitting] = useState(false);
 
   // Switch domain template
   const handleSelectTemplate = (tmpl: DomainAssessmentTemplate) => {
@@ -202,6 +208,23 @@ export const StudentPortal: React.FC = () => {
   const handleLaunchAssessment = (opp: StudentConsentOpportunity) => {
     setSelectedAssessmentOpp(opp);
     setActiveTab('assessment_lab');
+  };
+
+  const handleSubmitSafeguardRequest = async (requestType: 'accommodation' | 'appeal') => {
+    const opportunity = selectedAssessmentOpp && myOpportunities.find((item) => item.id === selectedAssessmentOpp.id) || selectedAssessmentOpp;
+    if (!opportunity || safeguardSubmitting) return;
+    setSafeguardSubmitting(true);
+    setSafeguardError(null);
+    setSafeguardMessage(null);
+    try {
+      await submitAssessmentSafeguardRequest(opportunity.id, requestType, safeguardCategory, safeguardDetails.trim());
+      setSafeguardMessage(requestType === 'appeal' ? 'Your appeal has been recorded for independent review.' : 'Your accommodation request has been recorded. The hiring team must coordinate a response before assessment completion.');
+      setSafeguardDetails('');
+    } catch {
+      setSafeguardError('The request could not be recorded. Confirm the opportunity status and try again.');
+    } finally {
+      setSafeguardSubmitting(false);
+    }
   };
 
   const handleRunDiagnostic = () => {
@@ -907,6 +930,38 @@ export const StudentPortal: React.FC = () => {
                   <div className="p-3 bg-white border-t border-slate-300 text-xs font-mono text-indigo-600 flex items-center space-x-2">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
                     <span>{diagnosticResult}</span>
+                  </div>
+                )}
+
+                {selectedAssessmentOpp && (
+                  <div className="bg-white border-t border-slate-300 p-4 space-y-3">
+                    <div className="text-[10px] font-mono font-bold uppercase text-indigo-700">Candidate safeguards</div>
+                    <p className="text-xs text-slate-600">Request an adjustment before submitting, or appeal a completed human review. Do not include diagnoses, medical records, or unnecessary sensitive health information in this form.</p>
+                    <label className="block text-xs font-mono font-bold">Request category
+                      <select value={safeguardCategory} onChange={(event) => setSafeguardCategory(event.target.value)} className="w-full mt-1 p-2 border border-slate-300 bg-white">
+                        <option value="accessibility">Accessibility or reasonable adjustment</option>
+                        <option value="format_or_assistive_technology">Alternative format or assistive technology</option>
+                        <option value="time_or_scheduling">Time or scheduling adjustment</option>
+                        <option value="technical_failure">Technical failure</option>
+                        <option value="misattribution">Response misattribution</option>
+                        <option value="rubric_or_scoring">Rubric or scoring concern</option>
+                        <option value="process_irregularity">Process irregularity</option>
+                        <option value="other">Other assessment process concern</option>
+                      </select>
+                    </label>
+                    <label className="block text-xs font-mono font-bold">Describe the support requested or appeal grounds
+                      <textarea value={safeguardDetails} onChange={(event) => setSafeguardDetails(event.target.value)} minLength={20} maxLength={1500} rows={3} placeholder="Describe the process adjustment needed or the specific assessment process you are challenging..." className="w-full mt-1 p-2 border border-slate-300 bg-white text-xs" />
+                    </label>
+                    {safeguardMessage && <p role="status" className="text-xs text-emerald-700">{safeguardMessage}</p>}
+                    {safeguardError && <p role="alert" className="text-xs text-red-700">{safeguardError}</p>}
+                    <div className="flex flex-wrap gap-2">
+                      {selectedAssessmentOpp.stage === 'assessment_pending' && (
+                        <button type="button" disabled={safeguardSubmitting || safeguardDetails.trim().length < 20} onClick={() => handleSubmitSafeguardRequest('accommodation')} className="px-3 py-2 border border-indigo-300 text-indigo-800 text-xs font-mono uppercase disabled:opacity-50">Request accommodation</button>
+                      )}
+                      {selectedAssessmentOpp.stage === 'assessment_completed' && selectedAssessmentOpp.assessmentStatus === 'reviewed' && selectedAssessmentOpp.assessmentAppealStatus !== 'submitted' && selectedAssessmentOpp.assessmentAppealStatus !== 'resolved' && (
+                        <button type="button" disabled={safeguardSubmitting || safeguardDetails.trim().length < 20} onClick={() => handleSubmitSafeguardRequest('appeal')} className="px-3 py-2 border border-amber-300 text-amber-800 text-xs font-mono uppercase disabled:opacity-50">Submit independent appeal</button>
+                      )}
+                    </div>
                   </div>
                 )}
 
