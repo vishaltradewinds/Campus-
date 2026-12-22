@@ -149,6 +149,7 @@ export const StudentPortal: React.FC = () => {
     assessmentSafeguardReceipts,
     advanceCandidateStage,
     submitAssessmentSafeguardRequest,
+    confirmAssessmentAccommodationFulfilment,
     updateStudentAvailability,
   } = useTalentNetwork();
 
@@ -162,6 +163,18 @@ export const StudentPortal: React.FC = () => {
   const [metroLiving, setMetroLiving] = useState(true);
   const [compareOpp1Id, setCompareOpp1Id] = useState<string>('');
   const [compareOpp2Id, setCompareOpp2Id] = useState<string>('');
+  const [accommodationFeedback, setAccommodationFeedback] = useState<Record<string, string>>({});
+  const [accommodationConfirmBusy, setAccommodationConfirmBusy] = useState<string | null>(null);
+
+  const handleAccommodationConfirmation = async (caseId: string, confirmed: boolean) => {
+    setAccommodationConfirmBusy(caseId);
+    try {
+      await confirmAssessmentAccommodationFulfilment(caseId, confirmed, accommodationFeedback[caseId] || '');
+      setAccommodationFeedback(prev => ({ ...prev, [caseId]: '' }));
+    } catch {
+      // Keep the candidate's feedback in place so it can be retried.
+    } finally { setAccommodationConfirmBusy(null); }
+  };
 
   // Match default assessment to student's program/branch
   const getInitialDomainAssessment = (): DomainAssessmentTemplate => {
@@ -597,7 +610,22 @@ export const StudentPortal: React.FC = () => {
                           {opp.assessmentAccommodationStatus === 'submitted' && <span className="text-xs font-mono text-indigo-700">Accommodation request · awaiting response</span>}
                           {opp.assessmentAccommodationStatus === 'resolved' && <span className="text-xs font-mono text-slate-600">Accommodation response · {opp.assessmentAccommodationOutcome?.replace(/_/g, ' ')}</span>}
                           {opp.assessmentAppealStatus === 'resolved' && <span className="text-xs font-mono text-slate-600">Appeal resolved · {opp.assessmentAppealOutcome?.replace(/_/g, ' ')}</span>}
-                          {assessmentSafeguardReceipts.filter(receipt => receipt.opportunityId === opp.id).map(receipt => <div key={receipt.id} className="mt-2 p-3 border border-indigo-200 bg-indigo-50 text-left"><div className="text-[10px] font-mono font-bold uppercase text-indigo-700">{receipt.requestType} resolution · {receipt.outcome.replace(/_/g, ' ')}</div><p className="mt-1 text-xs text-slate-800 whitespace-pre-wrap">{receipt.rationale}</p><div className="mt-1 text-[10px] text-slate-500">Resolved {new Date(receipt.resolvedAt).toLocaleString()}</div></div>)}
+                          {assessmentSafeguardReceipts.filter(receipt => receipt.opportunityId === opp.id).map(receipt => <div key={receipt.id} className="mt-2 p-3 border border-indigo-200 bg-indigo-50 text-left">
+                            <div className="text-[10px] font-mono font-bold uppercase text-indigo-700">{receipt.requestType} resolution · {receipt.outcome.replace(/_/g, ' ')}</div>
+                            <p className="mt-1 text-xs text-slate-800 whitespace-pre-wrap">{receipt.rationale}</p>
+                            <div className="mt-1 text-[10px] text-slate-500">Resolved {new Date(receipt.resolvedAt).toLocaleString()}</div>
+                            {receipt.requestType === 'accommodation' && receipt.fulfilment && <div className="mt-2 p-2 border border-slate-200 bg-white">
+                              <div className="text-[10px] font-bold uppercase text-slate-700">Employer delivery report · {receipt.fulfilment.status.replace(/_/g, ' ')}</div>
+                              <p className="mt-1 text-xs text-slate-700 whitespace-pre-wrap">{receipt.fulfilment.details}</p>
+                              {receipt.fulfilment.status === 'reported' ? <>
+                                <textarea value={accommodationFeedback[receipt.id] || ''} onChange={event => setAccommodationFeedback(prev => ({ ...prev, [receipt.id]: event.target.value }))} maxLength={1000} rows={2} placeholder="Optional feedback; do not include diagnoses or sensitive health details." className="mt-2 w-full border border-slate-300 p-2 text-xs" />
+                                <div className="flex gap-2 mt-2">
+                                  <button type="button" disabled={accommodationConfirmBusy === receipt.id} onClick={() => handleAccommodationConfirmation(receipt.id, true)} className="px-3 py-1.5 bg-emerald-700 text-white text-[10px] font-bold uppercase disabled:opacity-40">Confirm received</button>
+                                  <button type="button" disabled={accommodationConfirmBusy === receipt.id} onClick={() => handleAccommodationConfirmation(receipt.id, false)} className="px-3 py-1.5 border border-amber-500 text-amber-800 text-[10px] font-bold uppercase disabled:opacity-40">Dispute delivery</button>
+                                </div>
+                              </> : <p className="mt-1 text-[10px] text-slate-600">Candidate response: {receipt.fulfilment.candidateResponse || 'pending'}. {receipt.fulfilment.candidateNotes || ''}</p>}
+                            </div>}
+                          </div>)}
 
                           {isOffered && (
                             <button
