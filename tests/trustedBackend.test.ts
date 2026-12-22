@@ -1560,3 +1560,23 @@ test('assessment review blocks reviewers who declare a conflict of interest', as
     payload: { opportunityId: 'opp-conflict-review', decision: 'pass', notes: 'Review notes with sufficient detail.', conflictDeclaration: 'conflict', calibrationAcknowledged: true, calibrationSessionId: 'cal-session-001', criterionScores: [{ criterionId: 'a', score: 5, evidenceNotes: 'Specific response evidence supports this rating.' }] },
   }), /conflicted reviewers must not assess/);
 });
+
+
+test('super admin can record an accommodation response against the original candidate case', async () => {
+  const crypto = await import('node:crypto');
+  const caseId = crypto.createHash('sha256').update('assessment-safeguard:opp-accommodation:stu-1:accommodation:accommodation-001').digest('hex');
+  const calls = installMock({
+    'users/admin-3': { role: 'super_admin' },
+    'opportunities/opp-accommodation': { id: 'opp-accommodation', studentId: 'stu-1', employerId: 'emp-1', assessmentAccommodationCaseId: caseId },
+    [`assessmentSafeguardCases/${caseId}`]: { id: caseId, requestType: 'accommodation', status: 'submitted', opportunityId: 'opp-accommodation', studentId: 'stu-1', employerId: 'emp-1' },
+  });
+  await backend.executeRecruitmentTransition({
+    actorUid: 'admin-3', requestId: 'accommodation-resolve-001', action: 'RESOLVE_ASSESSMENT_ACCOMMODATION',
+    payload: { caseId, outcome: 'alternative_offered', rationale: 'An equivalent accessible assessment format has been offered and the candidate can confirm the arrangement before proceeding.' },
+  });
+  const commit = calls.find(call => call.url.includes(':commit')); assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  const opportunity = writes.find((write: any) => String(write.update?.name || '').endsWith('/opportunities/opp-accommodation'));
+  assert.equal(opportunity.update.fields.assessmentAccommodationStatus.stringValue, 'resolved');
+  assert.equal(opportunity.update.fields.assessmentAccommodationOutcome.stringValue, 'alternative_offered');
+});
