@@ -95,7 +95,7 @@ export const EmployerPortal: React.FC = () => {
   const [assessmentReviewNotes, setAssessmentReviewNotes] = useState('');
   const [assessmentConflictDeclaration, setAssessmentConflictDeclaration] = useState<'unanswered' | 'none' | 'conflict'>('unanswered');
   const [assessmentCalibrationAcknowledged, setAssessmentCalibrationAcknowledged] = useState(false);
-  const [assessmentCalibrationReference, setAssessmentCalibrationReference] = useState('');
+  const [assessmentCalibrationSessionId, setAssessmentCalibrationReference] = useState('');
   const [assessmentReviewError, setAssessmentReviewError] = useState<string | null>(null);
   const [assessmentSubmission, setAssessmentSubmission] = useState<{ templateId: string; rubricSnapshot?: { version: string; title: string; criteria: Array<{ id: string; label: string; weight: number; anchors: { 1: string; 3: string; 5: string } }> } | null; responseText: string; submittedAt: string; responseHash: string } | null>(null);
   const [assessmentSubmissionLoading, setAssessmentSubmissionLoading] = useState(false);
@@ -1511,7 +1511,7 @@ export const EmployerPortal: React.FC = () => {
                 <span>I acknowledge that I have completed reviewer calibration applicable to this rubric version. This is a reviewer attestation; evidence has not been independently verified by the platform.</span>
               </label>
               <label className="block text-xs font-mono font-bold">Calibration session reference
-                <input value={assessmentCalibrationReference} onChange={(event) => setAssessmentCalibrationReference(event.target.value)} minLength={8} maxLength={128} required placeholder="Enter the approved calibration session reference" className="w-full mt-1 p-2 border border-slate-300 bg-white text-xs" />
+                <input value={assessmentCalibrationReference} onChange={(event) => setAssessmentCalibrationReference(event.target.value)} minLength={8} maxLength={128} required placeholder="Enter the published calibration session ID" className="w-full mt-1 p-2 border border-slate-300 bg-white text-xs" />
               </label>
               <label className="block text-xs font-mono font-bold">Review notes
                 <textarea value={assessmentReviewNotes} onChange={(e) => setAssessmentReviewNotes(e.target.value)} minLength={10} maxLength={2000} rows={4} required placeholder="Record evidence-based observations against the assessment criteria..." className="w-full mt-1 p-2 border border-slate-300 bg-white text-xs" />
