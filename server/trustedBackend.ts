@@ -816,7 +816,8 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     const o=await must('opportunities',request.opportunityId);
     if(o.studentId!==request.studentId||o.employerId!==request.employerId||o.assessmentAccommodationCaseId!==caseId)throw new Error('Accommodation request no longer matches its original opportunity');
     const resolved={...request,status:'resolved',outcome,rationale,resolvedAt:now,resolvedBy:input.actorUid};
-    writes.push({name:casePath,data:resolved},{name:nameOf('opportunities',o.id),data:{...o,assessmentAccommodationStatus:'resolved',assessmentAccommodationOutcome:outcome,assessmentAccommodationResolvedAt:now}});
+    const candidateReceipt={id:caseId,caseId,opportunityId:o.id,studentId:request.studentId,requestType:'accommodation',outcome,rationale,resolvedAt:now};
+    writes.push({name:casePath,data:resolved},{name:nameOf('opportunities',o.id),data:{...o,assessmentAccommodationStatus:'resolved',assessmentAccommodationOutcome:outcome,assessmentAccommodationResolvedAt:now}},{name:nameOf('assessmentSafeguardCandidateReceipts',caseId),data:candidateReceipt});
     ids.push(caseId,o.id);break;
    }
    case 'RESOLVE_ASSESSMENT_APPEAL':{
@@ -831,7 +832,8 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     const o=await must('opportunities',appeal.opportunityId);
     if(o.studentId!==appeal.studentId||o.employerId!==appeal.employerId||o.assessmentAppealCaseId!==caseId)throw new Error('Appeal no longer matches its original assessment opportunity');
     const resolved={...appeal,status:'resolved',outcome,rationale,resolvedAt:now,adjudicatorUid:input.actorUid,independentOfOriginalReviewer:true};
-    writes.push({name:casePath,data:resolved},{name:nameOf('opportunities',o.id),data:{...o,assessmentAppealStatus:'resolved',assessmentAppealOutcome:outcome,assessmentAppealResolvedAt:now,assessmentAppealAdjudicatorUid:input.actorUid}});
+    const candidateReceipt={id:caseId,caseId,opportunityId:o.id,studentId:appeal.studentId,requestType:'appeal',outcome,rationale,resolvedAt:now};
+    writes.push({name:casePath,data:resolved},{name:nameOf('opportunities',o.id),data:{...o,assessmentAppealStatus:'resolved',assessmentAppealOutcome:outcome,assessmentAppealResolvedAt:now,assessmentAppealAdjudicatorUid:input.actorUid}},{name:nameOf('assessmentSafeguardCandidateReceipts',caseId),data:candidateReceipt});
     ids.push(caseId,o.id);break;
    }
    case 'ADVANCE_CANDIDATE_STAGE':{
