@@ -50,6 +50,7 @@ export const EmployerPortal: React.FC = () => {
     resolveCallCounter,
     reviewCandidateAssessment,
     recordCalibrationAttendance,
+    recordAssessmentAccommodationFulfilment,
     advanceCandidateStage,
   } = useTalentNetwork();
 
@@ -100,6 +101,8 @@ export const EmployerPortal: React.FC = () => {
   const [assessmentReviewError, setAssessmentReviewError] = useState<string | null>(null);
   const [assessmentSubmission, setAssessmentSubmission] = useState<{ templateId: string; rubricSnapshot?: { version: string; title: string; criteria: Array<{ id: string; label: string; weight: number; anchors: { 1: string; 3: string; 5: string } }> } | null; responseText: string; submittedAt: string; responseHash: string } | null>(null);
   const [assessmentSubmissionLoading, setAssessmentSubmissionLoading] = useState(false);
+  const [accommodationFulfilmentDetails, setAccommodationFulfilmentDetails] = useState<Record<string, string>>({});
+  const [accommodationFulfilmentBusy, setAccommodationFulfilmentBusy] = useState<string | null>(null);
 
   const activeRequirement =
     requirements.find((r) => r.id === selectedReqId) || requirements[0] || null;
@@ -274,6 +277,20 @@ export const EmployerPortal: React.FC = () => {
       console.error('Assessment review failed', error);
       setAssessmentReviewError('Assessment review could not be saved. Refresh the opportunity and retry.');
     }
+  };
+
+  const handleReportAccommodationFulfilment = async (opportunity: any) => {
+    const caseId = String(opportunity.assessmentAccommodationCaseId || '');
+    const details = String(accommodationFulfilmentDetails[caseId] || '').trim();
+    if (!caseId || details.length < 20 || details.length > 1000) return;
+    setAccommodationFulfilmentBusy(caseId);
+    try {
+      await recordAssessmentAccommodationFulfilment(caseId, details);
+      setAccommodationFulfilmentDetails(prev => ({ ...prev, [caseId]: '' }));
+      setCallSuccessMessage('Accommodation delivery attestation recorded. Candidate confirmation is still required.');
+    } catch {
+      setCallSuccessMessage('Accommodation delivery attestation could not be recorded. Confirm case status and employer authorization.');
+    } finally { setAccommodationFulfilmentBusy(null); }
   };
 
   const handleAttestCalibrationAttendance = async () => {
@@ -1151,6 +1168,14 @@ export const EmployerPortal: React.FC = () => {
                         Profile
                       </button>
 
+                      {!visibilityDenied && activeOpp && ['approved', 'alternative_offered'].includes(activeOpp.assessmentAccommodationOutcome || '') && activeOpp.assessmentAccommodationStatus === 'resolved' && (
+                        <div className="w-full max-w-xl p-3 border border-indigo-200 bg-indigo-50 space-y-2">
+                          <div className="text-[10px] font-mono font-bold uppercase text-indigo-800">Accommodation delivery attestation</div>
+                          <textarea value={accommodationFulfilmentDetails[activeOpp.assessmentAccommodationCaseId] || ''} onChange={event => setAccommodationFulfilmentDetails(prev => ({ ...prev, [activeOpp.assessmentAccommodationCaseId]: event.target.value }))} rows={2} maxLength={1000} placeholder="Describe the adjustment actually provided. Do not include diagnoses or sensitive health details." className="w-full border border-slate-300 p-2 text-xs bg-white" />
+                          <button type="button" disabled={accommodationFulfilmentBusy === activeOpp.assessmentAccommodationCaseId || (accommodationFulfilmentDetails[activeOpp.assessmentAccommodationCaseId] || '').trim().length < 20} onClick={() => handleReportAccommodationFulfilment(activeOpp)} className="px-3 py-2 bg-indigo-600 text-white text-[10px] font-mono font-bold uppercase disabled:opacity-40">{accommodationFulfilmentBusy === activeOpp.assessmentAccommodationCaseId ? 'Submitting…' : 'Report delivered adjustment'}</button>
+                          <p className="text-[10px] text-slate-600">This is an employer delivery attestation, not independent proof. The candidate must confirm or dispute delivery.</p>
+                        </div>
+                      )}
                       {!visibilityDenied && activeOpp?.assessmentAccommodationStatus === 'submitted' && (
                         <span className="px-2 py-1 text-[10px] font-mono font-bold uppercase border border-amber-300 text-amber-800">Accommodation request · action required</span>
                       )}
