@@ -1445,6 +1445,8 @@ test('assessment review requires every rubric criterion and computes the weighte
     'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
     'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1' },
     'assessmentCalibrationSessions/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.0.0', participantUids: ['emp-1'], status: 'published' },
+    'assessmentCalibrationAttendance/5996e2b1e3829a7dc0b44ab2613fc0cd30496b3c6a72f4013a2b57e22d2b4264': { id: '5996e2b1e3829a7dc0b44ab2613fc0cd30496b3c6a72f4013a2b57e22d2b4264', sessionId: 'cal-session-001', participantUid: 'emp-1', attestationType: 'participant_self_attestation' },
+    'assessmentCalibrationExampleReviews/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.0.0', overallStatus: 'approved' },
     [`assessmentSubmissions/${submissionId}`]: {
       id: submissionId, opportunityId: 'opp-rubric-review', studentId: 'stu-1', employerId: 'emp-1',
       campaignId: 'camp-1', responseHash, status: 'pending_human_review',
@@ -1482,6 +1484,8 @@ test('assessment review rejects missing criterion-level evidence', async () => {
     'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
     'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1' },
     'assessmentCalibrationSessions/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.0.0', participantUids: ['emp-1'], status: 'published' },
+    'assessmentCalibrationAttendance/5996e2b1e3829a7dc0b44ab2613fc0cd30496b3c6a72f4013a2b57e22d2b4264': { id: '5996e2b1e3829a7dc0b44ab2613fc0cd30496b3c6a72f4013a2b57e22d2b4264', sessionId: 'cal-session-001', participantUid: 'emp-1', attestationType: 'participant_self_attestation' },
+    'assessmentCalibrationExampleReviews/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.0.0', overallStatus: 'approved' },
     [`assessmentSubmissions/${submissionId}`]: { id: submissionId, opportunityId: 'opp-rubric-incomplete', studentId: 'stu-1', employerId: 'emp-1', campaignId: 'camp-1', responseHash, status: 'pending_human_review', rubricSnapshot: { version: '1.0.0', criteria: [{ id: 'a', weight: 100 }] } },
   });
   await assert.rejects(() => backend.executeRecruitmentTransition({
@@ -1625,6 +1629,8 @@ test('assessment review blocks reviewers who declare a conflict of interest', as
     'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
     'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1' },
     'assessmentCalibrationSessions/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.0.0', participantUids: ['emp-1'], status: 'published' },
+    'assessmentCalibrationAttendance/5996e2b1e3829a7dc0b44ab2613fc0cd30496b3c6a72f4013a2b57e22d2b4264': { id: '5996e2b1e3829a7dc0b44ab2613fc0cd30496b3c6a72f4013a2b57e22d2b4264', sessionId: 'cal-session-001', participantUid: 'emp-1', attestationType: 'participant_self_attestation' },
+    'assessmentCalibrationExampleReviews/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.0.0', overallStatus: 'approved' },
     [`assessmentSubmissions/${submissionId}`]: { id: submissionId, opportunityId: 'opp-conflict-review', studentId: 'stu-1', employerId: 'emp-1', campaignId: 'camp-1', responseHash, status: 'pending_human_review', rubricSnapshot: { templateId: 'sample', version: '1.0.0', criteria: [{ id: 'a', weight: 100 }] } },
   });
   await assert.rejects(() => backend.executeRecruitmentTransition({
