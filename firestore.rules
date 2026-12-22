@@ -66,6 +66,12 @@ service cloud.firestore {
     // consent-checking authenticated employer endpoint.
     // Assessment safeguard cases contain restricted candidate requests and appeal grounds.
     // Browser clients cannot manufacture or mutate cases; candidates and platform admins may read.
+    // Resolution rationale is delivered only to the candidate who submitted the case.
+    // It is never copied onto the employer-readable opportunity document.
+    match /assessmentSafeguardCandidateReceipts/{caseId} {
+      allow read: if hasRole('student') && resource.data.studentId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
     match /assessmentSafeguardCases/{caseId} {
       allow read: if isSuperAdmin() || (hasRole('student') && resource.data.studentId == request.auth.uid);
       allow create, update, delete: if false;
