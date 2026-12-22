@@ -1481,10 +1481,62 @@ test('assessment review rejects missing criterion-level evidence', async () => {
     'opportunities/opp-rubric-incomplete': { id: 'opp-rubric-incomplete', employerId: 'emp-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'assessment_completed', assessmentEvidenceHash: responseHash, consentedAt: '2026-12-21T12:00:00.000Z' },
     'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
     'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1' },
+    'assessmentCalibrationSessions/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.0.0', participantUids: ['emp-1'], status: 'published' },
     [`assessmentSubmissions/${submissionId}`]: { id: submissionId, opportunityId: 'opp-rubric-incomplete', studentId: 'stu-1', employerId: 'emp-1', campaignId: 'camp-1', responseHash, status: 'pending_human_review', rubricSnapshot: { version: '1.0.0', criteria: [{ id: 'a', weight: 100 }] } },
   });
   await assert.rejects(() => backend.executeRecruitmentTransition({
     actorUid: 'emp-1', requestId: 'rubric-review-incomplete', action: 'REVIEW_ASSESSMENT',
-    payload: { opportunityId: 'opp-rubric-incomplete', decision: 'pass', notes: 'Overall review note is sufficiently detailed.', criterionScores: [] },
+    payload: { opportunityId: 'opp-rubric-incomplete', decision: 'pass', notes: 'Overall review note is sufficiently detailed.', conflictDeclaration: 'none', calibrationAcknowledged: true, calibrationSessionId: 'cal-session-001', criterionScores: [] },
   }), /Every published assessment criterion/);
+});
+
+
+test('only super admin can publish a calibration session for an exact rubric version and verified reviewers', async () => {
+  const calls = installMock({
+    'users/admin-1': { role: 'super_admin' },
+    'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
+  });
+  await backend.executeRecruitmentTransition({
+    actorUid: 'admin-1', requestId: 'publish-cal-001', action: 'PUBLISH_ASSESSMENT_CALIBRATION_SESSION',
+    payload: { sessionId: 'cal-session-002', templateId: 'eng-mech', rubricVersion: '1.0.0', sharedExampleRefs: ['example-pack-v1'], participantUids: ['emp-1'] },
+  });
+  const commit = calls.find(call => call.url.includes(':commit')); assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  const session = writes.find((write: any) => String(write.update?.name || '').endsWith('/assessmentCalibrationSessions/cal-session-002'));
+  assert.equal(session.update.fields.status.stringValue, 'published');
+  assert.equal(session.update.fields.rubricVersion.stringValue, '1.0.0');
+});
+
+test('candidate accommodation and appeal requests are bound to their own opportunity', async () => {
+  const calls = installMock({
+    'users/stu-1': { role: 'student' },
+    'opportunities/opp-accommodation': { id: 'opp-accommodation', studentId: 'stu-1', employerId: 'emp-1', campaignId: 'camp-1', stage: 'assessment_pending' },
+  });
+  await backend.executeRecruitmentTransition({
+    actorUid: 'stu-1', requestId: 'accommodation-001', action: 'SUBMIT_ASSESSMENT_SAFEGUARD_REQUEST',
+    payload: { opportunityId: 'opp-accommodation', requestType: 'accommodation', category: 'accessibility', details: 'Please provide an accessible alternative format for the assessment prompt.' },
+  });
+  const commit = calls.find(call => call.url.includes(':commit')); assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  assert.ok(writes.some((write: any) => String(write.update?.name || '').includes('/assessmentSafeguardCases/')));
+  assert.equal(writes.find((write: any) => String(write.update?.name || '').endsWith('/opportunities/opp-accommodation')).update.fields.assessmentAccommodationStatus.stringValue, 'submitted');
+});
+
+test('assessment appeal adjudication requires a different super admin from the original reviewer', async () => {
+  const crypto = await import('node:crypto');
+  const caseId = crypto.createHash('sha256').update('assessment-safeguard:opp-appeal:stu-1:appeal:appeal-submit-1').digest('hex');
+  const calls = installMock({
+    'users/admin-2': { role: 'super_admin' },
+    'opportunities/opp-appeal': { id: 'opp-appeal', studentId: 'stu-1', employerId: 'emp-1', assessmentAppealCaseId: caseId, assessmentReviewedBy: 'emp-1' },
+    [`assessmentSafeguardCases/${caseId}`]: { id: caseId, requestType: 'appeal', status: 'submitted', opportunityId: 'opp-appeal', studentId: 'stu-1', employerId: 'emp-1', originalReviewerUid: 'emp-1' },
+  });
+  await backend.executeRecruitmentTransition({
+    actorUid: 'admin-2', requestId: 'appeal-resolve-001', action: 'RESOLVE_ASSESSMENT_APPEAL',
+    payload: { caseId, outcome: 'process_remediation_required', rationale: 'The review record requires an independent process check before the candidate outcome is relied upon.' },
+  });
+  const commit = calls.find(call => call.url.includes(':commit')); assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  const appeal = writes.find((write: any) => String(write.update?.name || '').endsWith(`/assessmentSafeguardCases/${caseId}`));
+  assert.equal(appeal.update.fields.independentOfOriginalReviewer.booleanValue, true);
 });
