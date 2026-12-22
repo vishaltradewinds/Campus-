@@ -32,3 +32,11 @@ Deployment is intentionally **paused** while product design/development/producti
 ## Release rule
 
 Do not declare unrestricted production readiness until all applicable release-gate items have evidence.
+
+## Engineering continuation — 22 Dec 2026
+
+- Firestore direct reads of employer-owned `requirements` and `calls` now require a current verified employer profile; pending, rejected, and missing profiles fail closed. The institution call-read path continues to require current empanelment.
+- Added Firestore Rules regression coverage for direct reads and owner-scoped list queries across pending, rejected, missing, and verified employer states. Validation is deferred until the complete engineering batch is finished.
+- Added assessment governance baseline covering versioned role-specific rubrics, observable criteria, human review, calibration, accommodations, appeals, retention, and deletion. The current UI's numeric assessment review and four-dimension interview scorecard do not yet implement the complete standard.
+- Added source-level privileged-route and workload-identity inventory. Effective deployed IAM, runtime service identity, environment-token control, Razorpay provider permissions, and independent human security review remain unverified.
+- PR #42 remains open/draft/unmerged. Production deployment and production data/IAM/payment changes remain on HOLD.
