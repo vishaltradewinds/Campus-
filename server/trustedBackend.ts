@@ -747,10 +747,22 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     if(!o.consentedAt||!consent||consent.status!=='approved'||consent.employerId!==o.employerId)throw new Error('Current explicit candidate consent is required for assessment review');
     const submissionId=hash(`assessment:${o.id}`),submissionPath=nameOf('assessmentSubmissions',submissionId),submission=await readTx(submissionPath,t);
     if(!submission||submission.opportunityId!==o.id||submission.studentId!==o.studentId||submission.employerId!==o.employerId||submission.campaignId!==o.campaignId||submission.responseHash!==o.assessmentEvidenceHash||submission.status!=='pending_human_review')throw new Error('The authoritative assessment submission is missing, stale, or already reviewed');
-    const score=Number(p.score),decision=String(p.decision||''),notes=String(p.notes||'').trim();
-    if(!Number.isInteger(score)||score<0||score>100||!['pass','fail'].includes(decision)||notes.length<10||notes.length>2000)throw new Error('Assessment review requires a 0–100 score, pass/fail decision, and meaningful review notes');
-    writes.push({name:nameOf('opportunities',o.id),data:{...o,assessmentScore:score,assessmentStatus:'reviewed',assessmentReviewDecision:decision,assessmentReviewNotes:notes,assessmentReviewedAt:now,assessmentReviewedBy:input.actorUid}});
-    writes.push({name:submissionPath,data:{...submission,status:'reviewed',score,decision,reviewNotes:notes,reviewedAt:now,reviewedBy:input.actorUid}});
+    const decision=String(p.decision||''),notes=String(p.notes||'').trim();
+    const rubric=submission.rubricSnapshot;
+    const suppliedScores=Array.isArray(p.criterionScores)?p.criterionScores:[];
+    if(!rubric||!Array.isArray(rubric.criteria)||!rubric.criteria.length||!['pass','fail'].includes(decision)||notes.length<10||notes.length>2000)throw new Error('Assessment review requires a published rubric, pass/fail decision, and meaningful review notes');
+    if(suppliedScores.length!==rubric.criteria.length)throw new Error('Every published assessment criterion must receive an anchored score and evidence note');
+    const normalizedScores=rubric.criteria.map((criterion:any)=>{
+      const entry=suppliedScores.find((candidate:any)=>candidate?.criterionId===criterion.id);
+      const score=Number(entry?.score),evidenceNotes=String(entry?.evidenceNotes||'').trim();
+      if(!Number.isInteger(score)||score<1||score>5||evidenceNotes.length<10||evidenceNotes.length>1000)throw new Error('Each assessment criterion requires a 1–5 anchored score and at least 10 characters of evidence notes');
+      return {criterionId:criterion.id,score,evidenceNotes,weight:criterion.weight};
+    });
+    const weightTotal=normalizedScores.reduce((sum:number,entry:any)=>sum+Number(entry.weight||0),0);
+    if(weightTotal!==100)throw new Error('Published assessment criterion weights must total 100');
+    const score=Math.round(normalizedScores.reduce((sum:number,entry:any)=>sum+(entry.score/5)*entry.weight,0));
+    writes.push({name:nameOf('opportunities',o.id),data:{...o,assessmentScore:score,assessmentStatus:'reviewed',assessmentReviewDecision:decision,assessmentReviewNotes:notes,assessmentCriterionScores:normalizedScores,assessmentReviewedAt:now,assessmentReviewedBy:input.actorUid}});
+    writes.push({name:submissionPath,data:{...submission,status:'reviewed',score,decision,reviewNotes:notes,criterionScores:normalizedScores,reviewedAt:now,reviewedBy:input.actorUid}});
     ids.push(o.id,submissionId);break;
    }
    case 'ADVANCE_CANDIDATE_STAGE':{
