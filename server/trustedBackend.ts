@@ -618,7 +618,7 @@ export async function provisionCandidateProjection(input:CandidateProjectionRequ
  }catch(e){await rollback(t);throw e;}});
 }
 
-export type RecruitmentTransitionAction='CREATE_REQUIREMENT_CAMPAIGN'|'SEND_CALLS'|'RESPOND_CALL'|'RESOLVE_CALL_COUNTER'|'PUBLISH_ASSESSMENT_CALIBRATION_SESSION'|'REVIEW_ASSESSMENT'|'SUBMIT_ASSESSMENT_SAFEGUARD_REQUEST'|'RESOLVE_ASSESSMENT_APPEAL'|'ACTIVATE_STUDENTS'|'SUBMIT_CONSENT'|'UPDATE_CONSENT_SCOPE'|'GLOBAL_CONSENT'|'ADVANCE_CANDIDATE_STAGE';
+export type RecruitmentTransitionAction='CREATE_REQUIREMENT_CAMPAIGN'|'SEND_CALLS'|'RESPOND_CALL'|'RESOLVE_CALL_COUNTER'|'PUBLISH_ASSESSMENT_CALIBRATION_SESSION'|'REVIEW_ASSESSMENT'|'SUBMIT_ASSESSMENT_SAFEGUARD_REQUEST'|'RESOLVE_ASSESSMENT_APPEAL'|'RESOLVE_ASSESSMENT_ACCOMMODATION'|'ACTIVATE_STUDENTS'|'SUBMIT_CONSENT'|'UPDATE_CONSENT_SCOPE'|'GLOBAL_CONSENT'|'ADVANCE_CANDIDATE_STAGE';
 export interface RecruitmentTransitionRequest { actorUid:string; requestId:string; action:RecruitmentTransitionAction; payload:Record<string,any> }
 export interface RecruitmentTransitionResult { replayed:boolean; auditEventId:string; ids:string[] }
 const auditId=(i:RecruitmentTransitionRequest)=>hash(`${i.requestId}:${i.actorUid}:${i.action}`);
@@ -804,6 +804,19 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     const safeguardCase={id:caseId,opportunityId:o.id,studentId:input.actorUid,employerId:o.employerId,campaignId:o.campaignId,requestType,category,details,status:'submitted',submittedAt:now,immutable:true,...(requestType==='appeal'?{originalDecision:o.assessmentReviewDecision,originalReviewerUid:o.assessmentReviewedBy,originalReviewedAt:o.assessmentReviewedAt,originalRubricVersion:o.assessmentRubricVersion}:{})};
     const updated={...o,...(requestType==='appeal'?{assessmentAppealStatus:'submitted',assessmentAppealCaseId:caseId}:{assessmentAccommodationStatus:'submitted',assessmentAccommodationCaseId:caseId})};
     writes.push({name:casePath,data:safeguardCase},{name:nameOf('opportunities',o.id),data:updated});
+    ids.push(caseId,o.id);break;
+   }
+   case 'RESOLVE_ASSESSMENT_ACCOMMODATION':{
+    role(actor,['super_admin']);
+    const caseId=String(p.caseId||''),outcome=String(p.outcome||''),rationale=String(p.rationale||'').trim();
+    if(!RE.test(caseId))throw new Error('A valid accommodation case identifier is required');
+    const casePath=nameOf('assessmentSafeguardCases',caseId),request=await must('assessmentSafeguardCases',caseId);
+    if(request.requestType!=='accommodation'||request.status!=='submitted')throw new Error('A submitted accommodation request is required');
+    if(!['approved', 'alternative_offered', 'not_supported'].includes(outcome)||rationale.length<20||rationale.length>1500)throw new Error('Accommodation handling requires a supported outcome and 20 to 1,500 characters of rationale');
+    const o=await must('opportunities',request.opportunityId);
+    if(o.studentId!==request.studentId||o.employerId!==request.employerId||o.assessmentAccommodationCaseId!==caseId)throw new Error('Accommodation request no longer matches its original opportunity');
+    const resolved={...request,status:'resolved',outcome,rationale,resolvedAt:now,resolvedBy:input.actorUid};
+    writes.push({name:casePath,data:resolved},{name:nameOf('opportunities',o.id),data:{...o,assessmentAccommodationStatus:'resolved',assessmentAccommodationOutcome:outcome,assessmentAccommodationResolvedAt:now}});
     ids.push(caseId,o.id);break;
    }
    case 'RESOLVE_ASSESSMENT_APPEAL':{
