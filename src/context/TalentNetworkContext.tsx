@@ -11,9 +11,12 @@ import {
   StudentCandidateMatch, CampaignConsentPermission, ConsentAuditRecord, StudentGlobalPrivacySettings,
 } from '../types';
 
+export interface AssessmentSafeguardFulfilment {
+  status: 'reported' | 'candidate_confirmed' | 'candidate_disputed'; employerUid: string; details: string; evidenceRef?: string | null; reportedAt: string; attestationType: 'employer_delivery_attestation'; candidateUid?: string; candidateResponse?: 'confirmed' | 'not_confirmed'; candidateNotes?: string; respondedAt?: string;
+}
 export interface AssessmentSafeguardCandidateReceipt {
   id: string; caseId: string; opportunityId: string; studentId: string;
-  requestType: 'accommodation' | 'appeal'; outcome: string; rationale: string; resolvedAt: string;
+  requestType: 'accommodation' | 'appeal'; outcome: string; rationale: string; resolvedAt: string; fulfilment?: AssessmentSafeguardFulfilment;
 }
 
 export interface AssessmentSafeguardCase {
