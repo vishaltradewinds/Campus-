@@ -54,9 +54,9 @@ const DOMAIN_ASSESSMENTS: DomainAssessmentTemplate[] = [
     scenario:
       'A manufacturing plant requires a counter-flow heat exchanger for recovering waste heat from turbine exhaust. The mass flow rate is 4.5 kg/s with an inlet temperature of 420°C.',
     prompt:
-      '1. Calculate required log-mean temperature difference (LMTD) and overall surface area.
+      `1. Calculate required log-mean temperature difference (LMTD) and overall surface area.
 2. Specify material selection and corrosion-resistance factors for high-temperature exhaust.
-3. Outline the structural safety factor for pressure casing under cyclic thermal fatigue.',
+3. Outline the structural safety factor for pressure casing under cyclic thermal fatigue.`,
     defaultAnswer: '',
     rubrics: [
       { criterion: 'Thermodynamic LMTD & Area Precision', weight: '35%', status: 'Rubric defined' },
@@ -73,9 +73,9 @@ const DOMAIN_ASSESSMENTS: DomainAssessmentTemplate[] = [
     scenario:
       'Evaluate a consumer goods corporate expansion. The company projects Free Cash Flows of ₹45 Cr, ₹58 Cr, ₹72 Cr, and ₹89 Cr for years 1-4 with a terminal growth rate of 5.5% and WACC of 11.2%.',
     prompt:
-      '1. Compute Present Value of FCF and Terminal Value using Gordon Growth Model.
+      `1. Compute Present Value of FCF and Terminal Value using Gordon Growth Model.
 2. Detail the Input Tax Credit (ITC) reconciliation procedure between GSTR-2B and ERP purchase registers.
-3. Recommend working capital optimization strategies.',
+3. Recommend working capital optimization strategies.`,
     defaultAnswer: '',
     rubrics: [
       { criterion: 'DCF & Terminal Valuation Accuracy', weight: '40%', status: 'Rubric defined' },
@@ -92,9 +92,9 @@ const DOMAIN_ASSESSMENTS: DomainAssessmentTemplate[] = [
     scenario:
       'A pharmaceutical bio-manufacturing process requires purification and purity verification of a recombinant therapeutic monoclonal antibody batch.',
     prompt:
-      '1. Formulate the Protein-A affinity chromatography and ion-exchange polishing gradient.
+      `1. Formulate the Protein-A affinity chromatography and ion-exchange polishing gradient.
 2. Detail the analytical HPLC purity assay protocol and system suitability criteria.
-3. Outline GLP/GMP documentation and sterility verification.',
+3. Outline GLP/GMP documentation and sterility verification.`,
     defaultAnswer: '',
     rubrics: [
       { criterion: 'Downstream Chromatography Protocol', weight: '40%', status: 'Rubric defined' },
@@ -111,9 +111,9 @@ const DOMAIN_ASSESSMENTS: DomainAssessmentTemplate[] = [
     scenario:
       'A consumer brand experiences a supply-chain packaging controversy regarding recyclability claims. Draft a crisis response roadmap for media, customers, and regulatory bodies.',
     prompt:
-      '1. Develop a 3-pillar public statement with proactive accountability.
+      `1. Develop a 3-pillar public statement with proactive accountability.
 2. Outline the press briefing Q&A and spokesperson talking points.
-3. Detail internal stakeholder and employee communications alignment.',
+3. Detail internal stakeholder and employee communications alignment.`,
     defaultAnswer: '',
     rubrics: [
       { criterion: 'Clarity, Empathy & Ethical Posture', weight: '40%', status: 'Rubric defined' },
@@ -130,9 +130,9 @@ const DOMAIN_ASSESSMENTS: DomainAssessmentTemplate[] = [
     scenario:
       'Design an assistive smart mobility walker for senior citizens navigating urban public transportation and outdoor pavements.',
     prompt:
-      '1. Detail anthropometric dimensions, grip angle, and weight distribution.
+      `1. Detail anthropometric dimensions, grip angle, and weight distribution.
 2. Specify physical feedback and intuitive UI controls for built-in safety brakes.
-3. Outline user testing methodologies and accessibility standards.',
+3. Outline user testing methodologies and accessibility standards.`,
     defaultAnswer: '',
     rubrics: [
       { criterion: 'Anthropometric Ergonomic Standards', weight: '40%', status: 'Rubric defined' },
