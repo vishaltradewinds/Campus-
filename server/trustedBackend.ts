@@ -618,7 +618,7 @@ export async function provisionCandidateProjection(input:CandidateProjectionRequ
  }catch(e){await rollback(t);throw e;}});
 }
 
-export type RecruitmentTransitionAction='CREATE_REQUIREMENT_CAMPAIGN'|'SEND_CALLS'|'RESPOND_CALL'|'RESOLVE_CALL_COUNTER'|'REVIEW_ASSESSMENT'|'ACTIVATE_STUDENTS'|'SUBMIT_CONSENT'|'UPDATE_CONSENT_SCOPE'|'GLOBAL_CONSENT'|'ADVANCE_CANDIDATE_STAGE';
+export type RecruitmentTransitionAction='CREATE_REQUIREMENT_CAMPAIGN'|'SEND_CALLS'|'RESPOND_CALL'|'RESOLVE_CALL_COUNTER'|'REVIEW_ASSESSMENT'|'SUBMIT_ASSESSMENT_SAFEGUARD_REQUEST'|'RESOLVE_ASSESSMENT_APPEAL'|'ACTIVATE_STUDENTS'|'SUBMIT_CONSENT'|'UPDATE_CONSENT_SCOPE'|'GLOBAL_CONSENT'|'ADVANCE_CANDIDATE_STAGE';
 export interface RecruitmentTransitionRequest { actorUid:string; requestId:string; action:RecruitmentTransitionAction; payload:Record<string,any> }
 export interface RecruitmentTransitionResult { replayed:boolean; auditEventId:string; ids:string[] }
 const auditId=(i:RecruitmentTransitionRequest)=>hash(`${i.requestId}:${i.actorUid}:${i.action}`);
@@ -748,6 +748,11 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     const submissionId=hash(`assessment:${o.id}`),submissionPath=nameOf('assessmentSubmissions',submissionId),submission=await readTx(submissionPath,t);
     if(!submission||submission.opportunityId!==o.id||submission.studentId!==o.studentId||submission.employerId!==o.employerId||submission.campaignId!==o.campaignId||submission.responseHash!==o.assessmentEvidenceHash||submission.status!=='pending_human_review')throw new Error('The authoritative assessment submission is missing, stale, or already reviewed');
     const decision=String(p.decision||''),notes=String(p.notes||'').trim();
+    const conflictDeclaration=String(p.conflictDeclaration||'').trim();
+    const calibrationAcknowledged=p.calibrationAcknowledged===true;
+    const calibrationReference=String(p.calibrationReference||'').trim();
+    if(conflictDeclaration!=='none')throw new Error('Reviewer must declare no conflict of interest; conflicted reviewers must not assess this candidate');
+    if(!calibrationAcknowledged||calibrationReference.length<8||calibrationReference.length>128)throw new Error('Reviewer calibration acknowledgement and a calibration session reference are required');
     const rubric=submission.rubricSnapshot;
     const suppliedScores=Array.isArray(p.criterionScores)?p.criterionScores:[];
     if(!rubric||!Array.isArray(rubric.criteria)||!rubric.criteria.length||!['pass','fail'].includes(decision)||notes.length<10||notes.length>2000)throw new Error('Assessment review requires a published rubric, pass/fail decision, and meaningful review notes');
@@ -761,9 +766,40 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     const weightTotal=normalizedScores.reduce((sum:number,entry:any)=>sum+Number(entry.weight||0),0);
     if(weightTotal!==100)throw new Error('Published assessment criterion weights must total 100');
     const score=Math.round(normalizedScores.reduce((sum:number,entry:any)=>sum+(entry.score/5)*entry.weight,0));
-    writes.push({name:nameOf('opportunities',o.id),data:{...o,assessmentScore:score,assessmentStatus:'reviewed',assessmentReviewDecision:decision,assessmentReviewNotes:notes,assessmentCriterionScores:normalizedScores,assessmentReviewedAt:now,assessmentReviewedBy:input.actorUid}});
-    writes.push({name:submissionPath,data:{...submission,status:'reviewed',score,decision,reviewNotes:notes,criterionScores:normalizedScores,reviewedAt:now,reviewedBy:input.actorUid}});
+    writes.push({name:nameOf('opportunities',o.id),data:{...o,assessmentScore:score,assessmentStatus:'reviewed',assessmentReviewDecision:decision,assessmentReviewNotes:notes,assessmentCriterionScores:normalizedScores,assessmentReviewerConflictDeclaration:{status:'none',declaredAt:now,reviewerUid:input.actorUid},assessmentReviewerCalibration:{reference:calibrationReference,acknowledged:true,acknowledgedAt:now,reviewerUid:input.actorUid,evidenceStatus:'self_attested_unverified'},assessmentReviewedAt:now,assessmentReviewedBy:input.actorUid}});
+    writes.push({name:submissionPath,data:{...submission,status:'reviewed',score,decision,reviewNotes:notes,criterionScores:normalizedScores,reviewerConflictDeclaration:{status:'none',declaredAt:now,reviewerUid:input.actorUid},reviewerCalibration:{reference:calibrationReference,acknowledged:true,acknowledgedAt:now,reviewerUid:input.actorUid,evidenceStatus:'self_attested_unverified'},reviewedAt:now,reviewedBy:input.actorUid}});
     ids.push(o.id,submissionId);break;
+   }
+   case 'SUBMIT_ASSESSMENT_SAFEGUARD_REQUEST':{
+    role(actor,['student']);
+    const opportunityId=String(p.opportunityId||''),requestType=String(p.requestType||''),category=String(p.category||''),details=String(p.details||'').trim();
+    const o=await must('opportunities',opportunityId);
+    if(o.studentId!==input.actorUid)throw new Error('Student is not authorized for this assessment safeguard request');
+    if(!['accommodation','appeal'].includes(requestType))throw new Error('Unsupported assessment safeguard request type');
+    if(!['accessibility','format_or_assistive_technology','time_or_scheduling','technical_failure','misattribution','rubric_or_scoring','process_irregularity','other'].includes(category))throw new Error('Unsupported assessment safeguard category');
+    if(details.length<20||details.length>1500)throw new Error('Provide 20 to 1,500 characters describing the requested process support');
+    if(requestType==='accommodation'&&o.stage!=='assessment_pending')throw new Error('Accommodation requests must be submitted before assessment completion');
+    if(requestType==='appeal'&&(o.stage!=='assessment_completed'||o.assessmentStatus!=='reviewed'))throw new Error('An appeal is available only after a human assessment review');
+    const caseId=hash(`assessment-safeguard:${o.id}:${input.actorUid}:${requestType}:${input.requestId}`);
+    const casePath=nameOf('assessmentSafeguardCases',caseId);
+    if(await readTx(casePath,t))throw new Error('An assessment safeguard request already exists for this request identifier');
+    const safeguardCase={id:caseId,opportunityId:o.id,studentId:input.actorUid,employerId:o.employerId,campaignId:o.campaignId,requestType,category,details,status:'submitted',submittedAt:now,immutable:true,...(requestType==='appeal'?{originalDecision:o.assessmentReviewDecision,originalReviewerUid:o.assessmentReviewedBy,originalReviewedAt:o.assessmentReviewedAt,originalRubricVersion:o.assessmentRubricVersion}:{})};
+    const updated={...o,...(requestType==='appeal'?{assessmentAppealStatus:'submitted',assessmentAppealCaseId:caseId}:{assessmentAccommodationStatus:'submitted',assessmentAccommodationCaseId:caseId})};
+    writes.push({name:casePath,data:safeguardCase},{name:nameOf('opportunities',o.id),data:updated});
+    ids.push(caseId,o.id);break;
+   }
+   case 'RESOLVE_ASSESSMENT_APPEAL':{
+    role(actor,['super_admin']);
+    const caseId=String(p.caseId||''),outcome=String(p.outcome||''),rationale=String(p.rationale||'').trim();
+    const casePath=nameOf('assessmentSafeguardCases',caseId),appeal=await must('assessmentSafeguardCases',caseId);
+    if(appeal.requestType!=='appeal'||appeal.status!=='submitted')throw new Error('A submitted assessment appeal is required');
+    if(appeal.originalReviewerUid===input.actorUid)throw new Error('The original assessment reviewer cannot adjudicate this appeal');
+    if(!['upheld','process_remediation_required','reassessment_offered'].includes(outcome)||rationale.length<30||rationale.length>2000)throw new Error('Independent appeal adjudication requires a supported outcome and 30 to 2,000 characters of rationale');
+    const o=await must('opportunities',appeal.opportunityId);
+    if(o.studentId!==appeal.studentId||o.employerId!==appeal.employerId||o.assessmentAppealCaseId!==caseId)throw new Error('Appeal no longer matches its original assessment opportunity');
+    const resolved={...appeal,status:'resolved',outcome,rationale,resolvedAt:now,adjudicatorUid:input.actorUid,independentOfOriginalReviewer:true};
+    writes.push({name:casePath,data:resolved},{name:nameOf('opportunities',o.id),data:{...o,assessmentAppealStatus:'resolved',assessmentAppealOutcome:outcome,assessmentAppealResolvedAt:now,assessmentAppealAdjudicatorUid:input.actorUid}});
+    ids.push(caseId,o.id);break;
    }
    case 'ADVANCE_CANDIDATE_STAGE':{
  const o=await must('opportunities',p.opportunityId);
