@@ -30,6 +30,8 @@ Product freeze means new changes must be deliberate, versioned, and checked agai
 ## Environment variables
 - `GEMINI_API_KEY`: server-side only; never expose it to the browser.
 - `FIREBASE_WEB_API_KEY`: Firebase Identity Toolkit API key used by the backend to verify ID tokens.
+- `GOOGLE_SERVICE_ACCOUNT_JSON`: server-only, least-privilege Firestore service identity for hosts without native workload identity; never expose or commit it.
+- `TRUST_PROXY_HOPS`: trusted ingress proxy count; verify the actual hosting proxy chain before setting this in production.
 - `VITE_FIREBASE_API_KEY` and the other `VITE_FIREBASE_*` values: Firebase client configuration.
 
 Never commit real secrets, service-account keys, or production credentials.
