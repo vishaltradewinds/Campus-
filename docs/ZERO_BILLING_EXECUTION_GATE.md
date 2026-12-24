@@ -1,0 +1,102 @@
+# NexusTalent Zero-Billing Execution Gate
+
+**Status:** implementation plan / verification register — not a provider billing certification  
+**Evidence date:** 2026-12-24  
+**Target branch:** `cto/payment-integrity-release-readiness`  
+**Target spend:** ₹0/month approved  
+**Release posture:** PRODUCTION HOLD
+
+## 1. Chosen path
+
+Retain the current Firebase Authentication + Firestore application architecture and the existing Render Free staging services. Keep Firebase on Spark with no Cloud Billing account linked. Do not migrate to Neon/PostgreSQL, add Vercel hosting, add a second database, or introduce a paid intermediary in this tranche.
+
+This is the lowest-disruption path to a bounded-cost pilot because the application already uses Firestore in its client context, trusted server operations, security rules, and tests. It is not a claim that the free tier is production-grade or that service availability is guaranteed.
+
+**Failure policy:** when a free quota is exhausted, allow the provider's documented suspension/disablement behavior or disable the optional feature. Never automatically upgrade, attach billing, retry through a paid provider, or silently degrade into a billable alternative.
+
+## 2. Guardrail matrix
+
+| Surface | Required default | Release evidence | Current status |
+|---|---|---|---|
+| Firebase project plan | Spark; no linked Cloud Billing account | Firebase Console project billing page, project ID and dated screenshot/export | OWNER VERIFICATION BLOCKED |
+| Firestore database | Existing configured database only; verify it is the sole free-eligible database | Database inventory and quota eligibility in Firebase Console | OWNER VERIFICATION BLOCKED |
+| Firestore usage | Observe reads, writes, deletes, storage and egress; alert at 50/70/85% | Usage export + safe quota test | NOT VERIFIED |
+| Firebase Auth | Existing base auth only; no SMS/phone flow or Identity Platform upgrade | Auth provider inventory | PARTIAL — source review only |
+| AI | Deterministic fallback by default; no external model call unless explicitly approved | Runtime env confirmation + test proving fallback makes no network call | PARTIAL — repo default documented; live env unknown |
+| Payments | Fail closed unless approved merchant credentials and operational policy exist | Synthetic order/webhook tests; live merchant activation off | PARTIAL — candidate integrity tests exist; merchant state unknown |
+| Render | Existing two Free services only; no plan upgrade, autoscaling or paid add-on | Workspace billing, payment method, spend limit, usage and invoice ledger | OWNER VERIFICATION BLOCKED |
+| Render service count | Keep both untouched pending traffic/history review; choose one canonical service in a separately approved change | Per-service request/deployment/dependency evidence | NOT STARTED |
+| Vercel | No NexusTalent project created as workaround | Connected team/project inventory and account-owner confirmation | NOT VERIFIED OUTSIDE CONNECTED TEAM |
+| Neon/PostgreSQL | No provisioning, branch creation, migration or dual-write | Separate architecture/cost decision | NOT APPROVED |
+| SMS/email/AI/analytics/backup add-ons | Disabled unless explicitly costed and approved | Provider feature inventory and negative tests | NOT VERIFIED |
+| Billing notifications | Owner-controlled alerts; alerts are not spend caps | Recipient verification and test notification | NOT VERIFIED |
+
+## 3. Required engineering controls
+
+1. **AI fail-closed:** `AI_MODE=fallback` must be the runtime default when the variable is missing or invalid. A fallback-mode request must not initialize or call a hosted model client. Tests must stub outbound network access and assert zero model requests.
+2. **Payments fail-closed:** payment order creation must return a controlled unavailable response when live merchant credentials or the explicit payment-enable flag are absent. No test may use live credentials. Webhooks must not activate paid service entitlements without provider signature and amount/order verification.
+3. **No automatic paid fallback:** no code path may route an exhausted free-tier request to another paid model, database, queue, email, SMS or hosting provider.
+4. **Bounded Firestore access:** every listener must be scoped and unsubscribed; queries must be bounded/paginated; avoid unbounded fan-out and polling. Capture read/write estimates for the main student, employer and institution journeys.
+5. **Abuse limits:** authentication, AI, payment-order, webhook and expensive search paths need explicit request bounds. In-process rate limiting is not sufficient across multiple instances; production remains blocked until a distributed or edge-enforced control is qualified.
+6. **Environment isolation:** development/staging must not point at production data or production payment credentials. No new Firebase project or database is to be created as part of this tranche.
+7. **No paid operational features by default:** scheduled jobs, autoscaling, PITR, paid backups, analytics exports, SMS, premium logs and paid previews remain disabled unless individually approved.
+8. **Observable stop behavior:** optional paid features must have tested kill switches. Core data integrity must survive their disablement.
+
+## 4. Verification sequence
+
+### A. Repository-only work (can be performed without account billing access)
+
+- [ ] Inspect AI mode resolution, client initialization, and every model invocation.
+- [ ] Add deterministic tests proving fallback makes no external request.
+- [ ] Inspect all payment enablement and credential gates; verify missing credentials fail closed.
+- [ ] Add/confirm tests for payment-disabled behavior and webhook signature rejection.
+- [ ] Inventory Firestore listeners, polling, query limits, and cleanup paths.
+- [ ] Add read/write bounds to any unbounded high-traffic query found.
+- [ ] Inspect package scripts and CI to ensure no scheduled/paid resource provisioning occurs.
+- [ ] Re-run lint, unit, emulator, build, and container smoke tests on the exact candidate SHA.
+
+### B. Owner dashboard verification (cannot be inferred from source code)
+
+- [ ] Firebase project `quadratic-button-s8gvj`: confirm Spark and no linked billing account.
+- [ ] Confirm exactly which Firestore database is free-eligible and that the configured named database is covered.
+- [ ] Review current Firebase usage and enabled billable features.
+- [ ] Render workspace: confirm payment-method state, spend limit, current usage, invoices and charges.
+- [ ] Determine whether both Render services receive traffic and identify their deployment history.
+- [ ] Confirm no external provider account or personal Vercel project is linked to this app outside the connected account inventory.
+- [ ] Confirm Razorpay merchant status and fee/tax schedule without sharing secrets or payment-card data.
+
+### C. Safe pilot acceptance
+
+- [ ] Use synthetic identities and synthetic data only.
+- [ ] Exercise core workflows with AI and payments disabled.
+- [ ] Exercise AI fallback with outbound model network calls blocked.
+- [ ] Exercise payment-disabled behavior; no live order or charge.
+- [ ] Exercise Firestore security rules and consent revocation.
+- [ ] Record per-workflow read/write counts and estimated quota consumption.
+- [ ] Confirm the pilot can be paused without data corruption.
+- [ ] Keep public acquisition, bulk import, and unrestricted traffic disabled until quota/load evidence exists.
+
+## 5. Hard stop conditions
+
+Stop and do not release if any of the following is true:
+
+- Firebase is on Blaze or has a linked billing account without explicit owner approval.
+- The configured Firestore database is not eligible for the expected Spark free quota.
+- Render has an attached payment method or an overage path that has not been explicitly reviewed and approved.
+- Runtime AI can make external calls by default or can silently fall back to a paid provider.
+- Payment endpoints can create live provider orders without an explicit enablement gate.
+- A feature requires an unapproved paid add-on to function.
+- Provider usage/invoice state is unknown and the release would expose the app to uncontrolled traffic.
+- A test, CI workflow, or deployment script creates billable resources.
+
+## 6. Change control
+
+This document does not authorize provider-console changes, billing-account changes, payment-method changes, service suspension/deletion, project/database creation, migration, merge, or deployment. Any such action requires a separate explicit approval after the exact setting, impact, cost exposure and rollback are presented.
+
+Do not paste API keys, service-account JSON, payment-card details, or raw credentials into chat, GitHub, logs, or this register. Record only redacted status, plan, quota and usage evidence.
+
+## 7. Current conclusion
+
+**Chosen architecture: Firestore + Firebase Auth on verified Spark/no-billing; existing Render Free services retained for controlled staging.**
+
+The architecture decision is made. Provider billing state is not verified. This is therefore a **zero-paid-spend target**, not a zero-cost certification. Production remains HOLD until repository controls, provider account verification, quota testing, and independent release gates are complete.
