@@ -112,3 +112,37 @@ The architecture decision is made. Provider billing state is not verified. This 
 - Remaining: whole-repository inventory of other listeners/queries, production Firestore read/write measurements, exact-head CI, provider billing-dashboard verification and live runtime environment confirmation.
 
 Latest code checkpoint: `dd5f4d56285bd4541d7f760b12dca8e0c5333dec` (Firestore listener optimization). The previous CI run #1182 was in progress on an earlier commit and is not acceptance evidence for this latest head. Production remains HOLD.
+
+
+## 9. Whole-source Firestore read audit — 24 Dec 2026
+
+Reviewed all application TypeScript/TSX source files in the current branch tree, the Firebase client setup, Firestore rules, trusted backend evidence/projection paths, and the package/CI configuration. Findings are scoped to the checked-in source at this checkpoint; runtime usage remains unmeasured.
+
+### Client reads and listeners
+
+- `src/context/AuthContext.tsx`: one point read of `users/{uid}` after auth state changes; no polling loop. A manual `refreshUserData` also performs one point read.
+- `src/context/TalentNetworkContext.tsx`: role-dependent live listeners. Super-admin currently attaches five bounded collection listeners plus opportunities and users; employer and institution roles attach role-filtered/bounded directory and operational listeners; student attaches a one-document self-profile listener and bounded opportunities. Collection listener caps are 100–500 docs; all subscriptions are cleaned up on effect teardown. The effect now keys on UID/role/super-admin primitives to avoid unrelated user-data object changes restarting listeners.
+- `src/components/admin/CareerEvidenceReviewPanel.tsx`: review queue is capped at 100 pending/under-review records.
+- `src/components/student/CareerPassportEvidencePanel.tsx`: previously unbounded per-student evidence listener is now ordered by newest submission and capped at 100. UI explicitly warns when 100 are returned that older history is not included; a paginated history view remains future work.
+- No Firestore `setInterval` polling was found in the reviewed source files. Other timers found in UI components are short-lived toast/debounce timers, not database polling.
+- `src/context/AuthContext.tsx` and auth screens use point reads/writes for the signed-in user's own profile; no broad auth-time collection scan was found.
+
+### Server and transaction reads
+
+- Recruitment state changes and Career Passport evidence mutations use trusted server-side transaction helpers and read specific known document IDs; they do not perform collection-wide scans.
+- Candidate projection reads the candidate's evidence IDs from the student record and then fetches those evidence documents individually. This is bounded by the stored `student.evidenceIds` array only if that array is bounded; no explicit maximum is enforced in the current source. Add a server-side maximum and/or chunked bounded projection in a separate tested change before scaling evidence volume.
+- Firestore client is initialized with long-polling transport in `src/lib/firebase.ts`; this is a transport compatibility setting, not an additional database polling loop.
+
+### Remaining usage risks
+
+1. The context's 100–500 document caps bound each initial snapshot but are not cursor pagination. Records beyond the cap can be absent from the UI; role workflows must be reviewed before lowering caps further.
+2. Realtime listeners incur reads on initial attachment and when matching documents change. Production read counts and billing quota usage cannot be inferred from source; measure using synthetic pilot accounts and Firebase usage metrics.
+3. Candidate projection evidence reads scale with the stored evidence ID count. Enforce an explicit maximum/chunking and add a regression test before high-volume rollout.
+4. Career evidence student history beyond the latest 100 records currently requires a future paginated view.
+5. The admin evidence queue is limited to 100; a cursor-based review queue is needed if volume exceeds this limit.
+
+### Latest change
+
+- `src/components/student/CareerPassportEvidencePanel.tsx` now orders by `submittedAt` descending and caps the realtime query at 100 records; it surfaces a truncation notice when the cap is reached.
+- Code commit: `f45eb2c42f67ea1a6695832a64555d206af08a51`.
+- Exact-head typecheck/build/emulator/production-container workflow is still required; no local execution was performed by this source-only pass.
