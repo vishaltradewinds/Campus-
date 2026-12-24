@@ -36,10 +36,12 @@ These are stacked candidate changes. Do not merge PR #41 or #43 independently of
 ### Firestore server identity
 - Trusted Firestore writes now obtain Google Cloud access tokens through `google-auth-library` / Application Default Credentials.
 - Optional `GOOGLE_SERVICE_ACCOUNT_JSON` is for a dedicated least-privilege service account where the host has no native workload identity.
+- `FIREBASE_PROJECT_ID` explicitly selects the server-side Firestore project; it must match the approved environment.
+- In-process rate-limit buckets are bounded to 10,000 entries and ingress proxy trust is configurable with `TRUST_PROXY_HOPS`.
 - End-user Firebase ID tokens remain actor-authentication evidence and are not used as the server's Firestore privilege.
 - The emulator/mock regression suite asserts that server access credentials, not the user's Firebase ID token, authorize trusted writes.
 
-**Not yet verified:** actual production service-account binding, least-privilege IAM roles, secret provisioning, access-token refresh and a real Firestore integration test on a non-production project.
+**Not yet verified:** actual production service-account binding, least-privilege IAM roles, secret provisioning, access-token refresh, verified proxy-hop count and a real Firestore integration test on a non-production project.
 
 ## 3. Mandatory release gates
 
