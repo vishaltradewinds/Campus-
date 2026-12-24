@@ -36,7 +36,7 @@ This is the lowest-disruption path to a bounded-cost pilot because the applicati
 1. **AI fail-closed:** `AI_MODE=fallback` is the runtime default when missing or invalid. Hosted Gemini requires BOTH `AI_EXTERNAL_PROVIDER_APPROVED=true` and `AI_ZERO_COST_ACK=true`; neither is enabled in `.env.example`. Ollama is restricted in strict zero-billing mode to loopback endpoints only; remote Ollama hosts are rejected by the runtime. Tests cover the resolver defaults and explicit gates.
 2. **Payments fail-closed:** live Razorpay order creation requires `PAYMENTS_ENABLED=true` AND valid server-side credentials. The default is false. The webhook remains available to authenticate and reconcile legitimate in-flight events even while new order creation is disabled. No test may use live credentials.
 3. **No automatic paid fallback:** no code path may route an exhausted free-tier request to another paid model, database, queue, email, SMS or hosting provider.
-4. **Bounded Firestore access:** every listener must be scoped and unsubscribed; queries must be bounded/paginated; avoid unbounded fan-out and polling. Capture read/write estimates for the main student, employer and institution journeys.
+4. **Bounded Firestore access:** every listener must be scoped and unsubscribed; queries must be bounded/paginated; avoid unbounded fan-out and polling. Capture read/write estimates for the main student, employer and institution journeys. Initial source review of `src/context/TalentNetworkContext.tsx` found 2–7 role-dependent listeners, all collection listeners capped at 100–500 documents, with cleanup for each subscription. The student self-record query is now capped at 1 document. Listener setup now depends on stable UID/role primitives rather than the entire user-data object, reducing avoidable resubscriptions. This is a scoped context review, not yet a whole-repository listener inventory.
 5. **Abuse limits:** authentication, AI, payment-order, webhook and expensive search paths need explicit request bounds. In-process rate limiting is not sufficient across multiple instances; production remains blocked until a distributed or edge-enforced control is qualified.
 6. **Environment isolation:** development/staging must not point at production data or production payment credentials. No new Firebase project or database is to be created as part of this tranche.
 7. **No paid operational features by default:** scheduled jobs, autoscaling, PITR, paid backups, analytics exports, SMS, premium logs and paid previews remain disabled unless individually approved.
@@ -100,3 +100,15 @@ Do not paste API keys, service-account JSON, payment-card details, or raw creden
 **Chosen architecture: Firestore + Firebase Auth on verified Spark/no-billing; existing Render Free services retained for controlled staging.**
 
 The architecture decision is made. Provider billing state is not verified. This is therefore a **zero-paid-spend target**, not a zero-cost certification. Production remains HOLD until repository controls, provider account verification, quota testing, and independent release gates are complete.
+
+
+## 8. Runtime cost-guard implementation — 24 Dec 2026
+
+- `src/lib/costControls.ts` resolves unknown/missing AI modes to deterministic fallback. Hosted Gemini requires both `AI_EXTERNAL_PROVIDER_APPROVED=true` and `AI_ZERO_COST_ACK=true`; the example environment leaves both false.
+- Razorpay order creation now requires `PAYMENTS_ENABLED=true` before it can reach the provider API. The example environment leaves it false. The webhook remains enabled to authenticate/reconcile existing legitimate provider events; it does not create new orders.
+- Ollama calls are restricted to loopback HTTP endpoints only; remote endpoints are rejected in strict zero-billing mode.
+- `tests/costControls.test.ts` covers default/invalid modes, explicit hosted-AI acknowledgement, payment-off defaults, and local/remote Ollama URL handling. The standard test script includes this suite.
+- Initial Firestore listener review: `TalentNetworkProvider` uses 2–7 role-dependent listeners. Collection subscriptions have explicit 100–500 document limits; owner-document subscriptions are point reads; the student self-record query now uses `limit(1)`. Every registered listener has cleanup. Effect dependencies were narrowed to UID/role/super-admin primitives to avoid resubscribing on unrelated user-data object changes.
+- Remaining: whole-repository inventory of other listeners/queries, production Firestore read/write measurements, exact-head CI, provider billing-dashboard verification and live runtime environment confirmation.
+
+Latest code checkpoint: `dd5f4d56285bd4541d7f760b12dca8e0c5333dec` (Firestore listener optimization). The previous CI run #1182 was in progress on an earlier commit and is not acceptance evidence for this latest head. Production remains HOLD.
