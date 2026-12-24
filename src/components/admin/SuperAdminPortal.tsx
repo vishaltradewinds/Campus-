@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTalentNetwork } from '../../context/TalentNetworkContext';
 import { 
   Building2, 
@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { Employer, Institution, StudentCareerPassport, RecruitmentCampaign, CallForTalent, UserRole } from '../../types';
 import { CareerEvidenceReviewPanel } from './CareerEvidenceReviewPanel';
+import { executeTrustedProfileMutation, listPendingSuperAdminRoleChanges, type PendingSuperAdminRoleChange } from '../../lib/trustedRecruitmentClient';
 
 export const SuperAdminPortal: React.FC = () => {
   const { 
@@ -58,6 +59,39 @@ export const SuperAdminPortal: React.FC = () => {
   const [provisioningLoading, setProvisioningLoading] = useState(false);
   const [selectedUserToProvision, setSelectedUserToProvision] = useState<string | null>(null);
   const [targetRoleToAssign, setTargetRoleToAssign] = useState<UserRole>('student');
+  const [pendingRoleChanges, setPendingRoleChanges] = useState<PendingSuperAdminRoleChange[]>([]);
+  const [roleChangesLoading, setRoleChangesLoading] = useState(false);
+  const [roleChangesError, setRoleChangesError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== 'users') return;
+    let cancelled = false;
+    setRoleChangesLoading(true);
+    setRoleChangesError(null);
+    listPendingSuperAdminRoleChanges()
+      .then((items) => { if (!cancelled) setPendingRoleChanges(items); })
+      .catch((error: any) => { if (!cancelled) setRoleChangesError(error?.message || 'Could not load pending requests'); })
+      .finally(() => { if (!cancelled) setRoleChangesLoading(false); });
+    return () => { cancelled = true; };
+  }, [activeTab]);
+
+  const refreshPendingRoleChanges = async () => {
+    setRoleChangesLoading(true); setRoleChangesError(null);
+    try { setPendingRoleChanges(await listPendingSuperAdminRoleChanges()); }
+    catch (error: any) { setRoleChangesError(error?.message || 'Could not load pending requests'); }
+    finally { setRoleChangesLoading(false); }
+  };
+
+  const approveSuperAdminRoleChange = async (changeRequestId: string) => {
+    setProvisioningLoading(true);
+    try {
+      await executeTrustedProfileMutation('APPROVE_SUPER_ADMIN_ROLE_CHANGE', { changeRequestId });
+      showFeedback('Role change approved. Refreshing pending requests.');
+      await refreshPendingRoleChanges();
+    } catch (error: any) {
+      showFeedback(`Approval failed: ${error?.message || 'Permission denied'}`);
+    } finally { setProvisioningLoading(false); }
+  };
 
   // Filters
   const [employerFilter, setEmployerFilter] = useState<'all' | 'verified' | 'pending' | 'rejected'>('all');
@@ -138,8 +172,15 @@ export const SuperAdminPortal: React.FC = () => {
   const handleProvisionRole = async (targetUid: string, role: UserRole) => {
     setProvisioningLoading(true);
     try {
-      await provisionUserRole(targetUid, role);
-      showFeedback(`Successfully provisioned role "${role.toUpperCase()}" for user ID: ${targetUid}`);
+      const current = registeredUsers.find((item) => item.uid === targetUid)?.role;
+      if (role === 'super_admin' || current === 'super_admin') {
+        await executeTrustedProfileMutation('REQUEST_SUPER_ADMIN_ROLE_CHANGE', { targetUid, targetRole: role });
+        showFeedback('Dual-control role change requested. A different super-admin must approve it.');
+        await refreshPendingRoleChanges();
+      } else {
+        await provisionUserRole(targetUid, role);
+        showFeedback(`Successfully provisioned role "${role.toUpperCase()}" for user ID: ${targetUid}`);
+      }
       setSelectedUserToProvision(null);
     } catch (err: any) {
       showFeedback(`Failed to provision role: ${err.message || 'Permission denied'}`);
@@ -423,6 +464,33 @@ export const SuperAdminPortal: React.FC = () => {
 
 
           {/* SECTION A: EMPLOYER VERIFICATIONS */}
+          <div className="bg-amber-50 border border-amber-200 p-5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-800">Dual-control governance</div>
+                <h3 className="text-sm font-bold text-slate-900">Pending super-admin role changes</h3>
+                <p className="text-xs text-slate-600 mt-1">A different super-admin must approve each request. Requests expire after 24 hours.</p>
+              </div>
+              <button onClick={refreshPendingRoleChanges} disabled={roleChangesLoading} className="px-3 py-2 border border-amber-300 text-xs font-bold text-amber-900 disabled:opacity-50">{roleChangesLoading ? 'Refreshing…' : 'Refresh'}</button>
+            </div>
+            {roleChangesError && <p role="alert" className="text-xs text-rose-700">{roleChangesError}</p>}
+            {pendingRoleChanges.length === 0 && !roleChangesLoading && <p className="text-xs text-slate-600">No pending requests returned (maximum 100 per refresh).</p>}
+            <div className="space-y-2">
+              {pendingRoleChanges.map((request) => {
+                const expired = new Date(request.expiresAt).getTime() <= Date.now();
+                const target = registeredUsers.find((userRecord) => userRecord.uid === request.targetUid);
+                return <div key={request.id} className="bg-white border border-amber-200 p-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="text-xs text-slate-700">
+                    <div className="font-bold">{target?.email || request.targetUid}</div>
+                    <div>Role: <strong>{request.previousRole}</strong> → <strong>{request.targetRole}</strong></div>
+                    <div>Requested by {request.requestedBy} · Expires {new Date(request.expiresAt).toLocaleString()}</div>
+                    <div className="font-mono text-[10px] text-slate-400 break-all">{request.id}</div>
+                  </div>
+                  <button disabled={provisioningLoading || expired} onClick={() => approveSuperAdminRoleChange(request.id)} className="px-3 py-2 bg-indigo-600 text-white text-xs font-bold disabled:opacity-40">{expired ? 'Expired' : 'Approve as second admin'}</button>
+                </div>;
+              })}
+            </div>
+          </div>
           <div className="bg-white border border-slate-200 p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
               <div>

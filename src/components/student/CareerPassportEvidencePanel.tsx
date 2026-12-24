@@ -1,25 +1,80 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, FileCheck2, LockKeyhole, ShieldCheck } from 'lucide-react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, documentId, getDocs, limit, onSnapshot, orderBy, query, startAfter, where, type QueryDocumentSnapshot, type DocumentData } from 'firebase/firestore';
 import { auth, db } from '../../lib/firebase';
 import { executeTrustedProfileMutation } from '../../lib/trustedRecruitmentClient';
 import type { CareerPassportEvidence } from '../../types';
+
+const PAGE_SIZE = 50;
 
 export function CareerPassportEvidencePanel({ studentId }: { studentId: string }) {
   const [evidence, setEvidence] = useState<CareerPassportEvidence[]>([]);
   const [claimValue, setClaimValue] = useState('');
   const [claimKey, setClaimKey] = useState('education');
   const [busy, setBusy] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [message, setMessage] = useState('');
+  const cursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const loadedMoreRef = useRef(false);
 
   useEffect(() => {
     if (!studentId) return;
-    return onSnapshot(
-      query(collection(db, 'careerEvidence'), where('studentId', '==', studentId)),
-      snap => setEvidence(snap.docs.map(d => ({ id: d.id, ...d.data() } as CareerPassportEvidence))),
-      () => setMessage('Evidence records could not be loaded.')
+    cursorRef.current = null;
+    loadedMoreRef.current = false;
+    setEvidence([]);
+    setHasMore(false);
+    const firstPage = query(
+      collection(db, 'careerEvidence'),
+      where('studentId', '==', studentId),
+      orderBy('submittedAt', 'desc'),
+      orderBy(documentId(), 'desc'),
+      limit(PAGE_SIZE)
     );
+    return onSnapshot(firstPage, snap => {
+      const page = snap.docs.map(d => ({ id: d.id, ...d.data() } as CareerPassportEvidence));
+      setEvidence(previous => {
+        if (!loadedMoreRef.current) return page;
+        const firstPageIds = new Set(snap.docs.map(d => d.id));
+        return [...page, ...previous.filter(item => !firstPageIds.has(item.id))];
+      });
+      // Keep the live first-page cursor current even after older pages have been loaded.
+      // Otherwise inserts/removals in the realtime first page can leave a stale cursor
+      // and cause the next page request to skip a record at the page boundary.
+      cursorRef.current = snap.docs.at(-1) ?? null;
+      if (!loadedMoreRef.current) setHasMore(snap.size === PAGE_SIZE);
+    }, () => setMessage('Evidence records could not be loaded.'));
   }, [studentId]);
+
+  const loadMore = async () => {
+    const cursor = cursorRef.current;
+    if (!cursor || loadingMore) return;
+    setLoadingMore(true);
+    setMessage('');
+    try {
+      const nextPage = query(
+        collection(db, 'careerEvidence'),
+        where('studentId', '==', studentId),
+        orderBy('submittedAt', 'desc'),
+        orderBy(documentId(), 'desc'),
+        startAfter(cursor),
+        limit(PAGE_SIZE)
+      );
+      const snap = await getDocs(nextPage);
+      const page = snap.docs.map(d => ({ id: d.id, ...d.data() } as CareerPassportEvidence));
+      setEvidence(previous => {
+        const known = new Set(previous.map(item => item.id));
+        return [...previous, ...page.filter(item => !known.has(item.id))];
+      });
+      loadedMoreRef.current = true;
+      cursorRef.current = snap.docs.at(-1) ?? cursor;
+      setHasMore(snap.size === PAGE_SIZE);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Older evidence could not be loaded.');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const submit = async () => {
     if (!auth.currentUser || !claimValue.trim()) return;
@@ -96,6 +151,7 @@ export function CareerPassportEvidencePanel({ studentId }: { studentId: string }
           );
         })}
       </div>
+      {hasMore && <div className="flex justify-center"><button type="button" onClick={loadMore} disabled={loadingMore} className="px-4 py-2 border border-slate-300 text-xs font-bold uppercase disabled:opacity-50">{loadingMore ? 'Loading…' : 'Load older evidence'}</button></div>}
     </section>
   );
 }

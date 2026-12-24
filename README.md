@@ -10,6 +10,7 @@ NexusTalent is a campus talent exchange platform connecting Employers, Instituti
 The authoritative product baseline is:
 - `docs/NEXUSTALENT_PRODUCT_PRODUCTION_BLUEPRINT.md` — operating model, lifecycle, Career Passport, evidence/verification, matching, consent, commercial model, UX, analytics, AI boundary, and production gates.
 - `docs/NEXUSTALENT_PRODUCTION_RELEASE_GATE.md` — evidence-based release checklist.
+- `docs/CTO_LIVE_DEPLOYMENT_READINESS.md` — current stacked PR topology, CTO execution sequence, implemented controls, and remaining evidence gates.
 
 Product freeze means new changes must be deliberate, versioned, and checked against these documents. Product design completion does not itself constitute legal approval or production deployment.
 
@@ -29,12 +30,15 @@ Product freeze means new changes must be deliberate, versioned, and checked agai
 ## Environment variables
 - `GEMINI_API_KEY`: server-side only; never expose it to the browser.
 - `FIREBASE_WEB_API_KEY`: Firebase Identity Toolkit API key used by the backend to verify ID tokens.
+- `FIREBASE_PROJECT_ID`: server-side Firestore project identifier; keep it aligned with the Firebase client project.
+- `GOOGLE_SERVICE_ACCOUNT_JSON`: server-only, least-privilege Firestore service identity for hosts without native workload identity; never expose or commit it.
+- `TRUST_PROXY_HOPS`: trusted ingress proxy count; verify the actual hosting proxy chain before setting this in production.
 - `VITE_FIREBASE_API_KEY` and the other `VITE_FIREBASE_*` values: Firebase client configuration.
 
 Never commit real secrets, service-account keys, or production credentials.
 
 ## Firebase security
-`firestore.rules` provides role- and ownership-based access control. Student private records are not directly readable by employers. Employer candidate views should use consent-scoped candidate projections rather than exposing the complete student passport.
+`firestore.rules` provides role- and ownership-based access control. Trusted server-side Firestore writes use Google Cloud Application Default Credentials / workload identity (or a dedicated least-privilege `GOOGLE_SERVICE_ACCOUNT_JSON` secret where the host has no native workload identity). End-user Firebase ID tokens are used only to authenticate the actor and must never be used as the server's Firestore privilege. Student private records are not directly readable by employers. Employer candidate views should use consent-scoped candidate projections rather than exposing the complete student passport.
 
 Before production, validate the rules with the Firebase Emulator and automated allow/deny tests, including cross-tenant access attempts and consent revocation.
 

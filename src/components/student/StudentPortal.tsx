@@ -654,6 +654,16 @@ export const StudentPortal: React.FC = () => {
                   </div>
                 ))}
               </div>
+              {(currentStudent.selfDeclaredSkills || []).length > 0 && (
+                <div className="mt-5 border-t border-slate-200 pt-4">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500 mb-2">Self-declared skills — not verified</div>
+                  <div className="flex flex-wrap gap-2">
+                    {currentStudent.selfDeclaredSkills?.map((skill, idx) => (
+                      <span key={idx} className="px-2 py-1 border border-slate-200 bg-slate-50 text-xs text-slate-600">{skill}</span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Projects & Academic Portfolio */}

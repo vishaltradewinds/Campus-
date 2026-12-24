@@ -114,7 +114,6 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({ initialIsLogin = true,
         headquarters: companyHq || 'India',
         verified: false,
         verificationStatus: 'pending',
-        tier: undefined,
         contactEmail: userEmail,
         businessRegNumber: cinOrGstin || '',
         gstinOrCin: cinOrGstin || '',
@@ -123,16 +122,24 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({ initialIsLogin = true,
         totalHiresCount: 0,
         reputationScore: 0
       }, { merge: true });
+      await setDoc(doc(db, 'publicEmployers', uid), {
+        id: uid,
+        name: companyName || displayName || (userEmail.split('@')[0] === 'recruiter' ? 'Employer Organization' : userEmail.split('@')[0]),
+        industry: companyIndustry || 'Industry not yet specified',
+        headquarters: companyHq || 'India',
+        verified: false,
+        verificationStatus: 'pending'
+      }, { merge: true });
     } else if (userRole === 'institution') {
+      const institutionCode = aisheCode || `INST-${Date.now().toString().slice(-4)}`;
       await setDoc(doc(db, 'institutions', uid), {
         id: uid,
         name: institutionName || displayName || userEmail.split('@')[0],
-        code: aisheCode || `INST-${Date.now().toString().slice(-4)}`,
+        code: institutionCode,
         type: collegeType,
         state: collegeState,
         city: collegeCity,
         empanelmentStatus: 'pending_empanelment',
-        tier: undefined,
         accreditation: naacRating,
         placementOfficerName: tpoName || 'Head of Placements',
         placementOfficerEmail: userEmail,
@@ -160,23 +167,26 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({ initialIsLogin = true,
           }
         ]
       }, { merge: true });
+      await setDoc(doc(db, 'publicInstitutions', uid), {
+        id: uid,
+        name: institutionName || displayName || userEmail.split('@')[0],
+        code: institutionCode,
+        type: collegeType,
+        state: collegeState,
+        city: collegeCity,
+        empanelmentStatus: 'pending_empanelment'
+      }, { merge: true });
     } else if (userRole === 'student') {
-      const isIndep = studentRegistrationType === 'independent';
       const selectedInst = institutions.find(i => i.id === selectedInstitutionId);
+      // If no currently empanelled institution is selected, register as a direct candidate;
+      // never create a campus-linked record with an empty or unverified institution ID.
+      const isIndep = studentRegistrationType === 'independent' || !selectedInst;
       
       const parsedSkills = skillsInput
         .split(',')
         .map(s => s.trim())
         .filter(Boolean)
-        .map((skillName, idx) => ({
-          name: skillName,
-          category: 'technical' as const,
-          score: 0,
-          percentile: 0,
-          badge: 'Unverified' as const,
-          verifiedAt: '',
-          verifiedBy: 'Self-Declared'
-        }));
+        .slice(0, 100);
 
       await setDoc(doc(db, 'students', uid), {
         id: uid,
@@ -200,7 +210,8 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({ initialIsLogin = true,
         platformVerificationStatus: 'pending',
         placementStatus: 'in_process',
         availability: 'actively_seeking',
-        skills: parsedSkills,
+        skills: [],
+        selfDeclaredSkills: parsedSkills,
         projects: portfolioUrl ? [
           {
             id: `proj-${Date.now()}`,
