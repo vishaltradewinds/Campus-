@@ -233,3 +233,5 @@ A green build, successful emulator test, open pull request, or code implementati
 - Commits: `53f1da0ecbbf9d912f4292518457062b32575d20`, `4b19c1cdd40509fffd9bef19cc8a4d296e50f696`, with owner-precheck hardening in the follow-up source commits.
 - Per owner instruction, tests, builds, emulator, browser and deployment validation remain deferred. Exact-head acceptance is OPEN.
 
+
+- Operator recovery steps and stop conditions are documented in `docs/RAZORPAY_RECONCILIATION_RUNBOOK.md`.
