@@ -347,3 +347,17 @@ test('institution discovery exposes only curated public records', async () => {
   assert.equal(visible.size, 1);
   await assertFails(getDoc(doc(db, 'institutions', 'institution-private')));
 });
+
+
+test('employers may create only pending public discovery projections', async () => {
+  const employer = await roleContext('employer-public-create', 'employer');
+  const db = employer.firestore();
+  await assertFails(setDoc(doc(db, 'publicEmployers', 'employer-public-create'), {
+    id: 'employer-public-create', name: 'Forged Verified', verified: true, verificationStatus: 'verified',
+  }));
+  await assertSucceeds(setDoc(doc(db, 'publicEmployers', 'employer-public-create'), {
+    id: 'employer-public-create', name: 'Pending Employer', industry: 'Technology',
+    headquarters: 'India', verified: false, verificationStatus: 'pending',
+  }));
+  await assertFails(updateDoc(doc(db, 'publicEmployers', 'employer-public-create'), { verificationStatus: 'verified', verified: true }));
+});
