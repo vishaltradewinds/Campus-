@@ -311,3 +311,26 @@ A green build, successful emulator test, open pull request, or code implementati
 - Review Firestore Rules role lookups, query compatibility and performance under the emulator; stale custom-claim behavior change is not runtime-qualified.
 - Add explicit finance-domain models and dual-control workflows for refunds/disputes/settlements only after requirements, provider capabilities and approval authority are defined.
 - No tests, builds, emulator checks, browser checks, live Firebase calls or Razorpay API calls were run. No credentials or provider settings were changed. Production remains HOLD.
+
+
+## 24 Dec 2026 — Profile authority, curated discovery and pre-consent privacy hardening (source-only)
+
+### Implemented in this engineering pass
+- Firestore authorization uses the current server-managed `users/{uid}.role` record. Client custom role claims are not authoritative. Direct client role edits are denied; super-admin role changes remain on the audited dual-control backend path.
+- Initial user, employer, institution and student profile creation is constrained by Firestore Rules. Employer and institution self-registration cannot mark the entity verified/empanelled or set trusted operational metrics. Student self-registration cannot self-verify platform status, placement, or verified skills.
+- Self-declared skills are now stored separately from the trusted `skills` list and rendered as explicitly unverified. Trusted verified-skill writes remain server-owned.
+- Private `employers` and `institutions` documents are readable only by their owner and super-admin. Public discovery now uses separate `publicEmployers` and `publicInstitutions` projections. Public projections omit private employer identifiers/contact details and institution placement-officer contacts, accreditation and specializations. The trusted verification/empanelment mutations publish the curated public projection only after the corresponding status change.
+- Student profile direct updates are allow-listed; availability, verification, consent, evidence, placement and verified skills remain trusted-server workflows. Private employer/institution profile updates are currently denied to browser clients pending audited profile-edit endpoints.
+- Recruitment activation now creates opportunity records with `consentGranted: false`. Employer opportunity reads and listeners require `consentGranted == true`; the student consent transition is the only workflow that grants this flag. Candidate-stage advancement fails closed before explicit consent, except a student's ability to decline an invitation.
+- Campaign documents no longer receive embedded `candidateOpportunities` arrays. The activation workflow removes a legacy embedded candidate array when it next updates a campaign; Firestore Rules deny tenant reads of campaign documents that still contain that field, avoiding cross-institution candidate disclosure.
+- Trusted Career Passport verification currently accepts only a currently empanelled institution or verified employer as authoritative source. Assessment-provider/platform evidence is blocked until a governed provider registry and authority model exist.
+- Bounded identifiers, batch limits, candidate feedback/offer text limits, dispute reason limits and explicit dispute outcome validation were added to trusted profile/recruitment actions. A composite index was added for employer opportunity queries scoped to explicit consent.
+- Added/updated Firestore Rules and trusted-backend regression cases for role authority, self-verification denial, private/public profile separation, pre-consent candidate privacy, legacy campaign privacy, evidence provenance and public projection synchronization. These are authored source tests only; they have not been executed.
+
+### Migration and release gates still open
+- Existing verified employer/institution records need a controlled backfill into the new public projection collections. Existing campaign documents containing `candidateOpportunities` need a controlled, audited sanitization migration. Until these data migrations are qualified and applied, some discovery/campaign reads may intentionally fail closed. No live Firestore data was read or changed in this pass.
+- Profile-edit flows for private employer/institution records must be implemented as audited server mutations before those edits are re-enabled; browser writes are currently denied.
+- Assessment-provider/platform evidence requires a governed provider registry, issuer authorization and evidence provenance policy before it can be marked verified.
+- Run Firestore Rules emulator tests, trusted-backend tests, typecheck/build, index/query qualification and browser workflows only in the separately authorized test phase. No tests, builds, emulator checks, CI runs, browser checks, live Firebase calls or Razorpay calls were run in this pass.
+- Payment lifecycle gaps remain: refunds, partial refunds, disputes/chargebacks, settlement/bank reconciliation, fee/tax accounting and finance exception workflows are not implemented.
+- Production remains HOLD. No credentials, billing settings, live provider settings, production data, deployments, merges or branch/workspace topology were changed.
