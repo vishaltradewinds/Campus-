@@ -14,6 +14,16 @@ function installMock(docs: Record<string, Doc | null>) {
     if (url.endsWith(':beginTransaction')) return new Response(JSON.stringify({ transaction: `tx-${calls.length}` }), { status: 200, headers: { 'content-type': 'application/json' } });
     if (url.includes(':commit')) return new Response(JSON.stringify({ commitTime: new Date().toISOString(), writeResults: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
     if (url.includes(':rollback')) return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    if (url.endsWith(':runQuery')) {
+      const body = JSON.parse(String(init?.body || '{}'));
+      const filter = body.structuredQuery?.where?.fieldFilter;
+      const field = filter?.field?.fieldPath;
+      const expected = filter?.value?.stringValue;
+      const rows = Object.entries(docs).filter(([key, value]) => key.startsWith('invoices/') && value && (value as any)[field] === expected)
+        .slice(0, body.structuredQuery?.limit || 10)
+        .map(([key, value]) => ({ document: firestoreDoc(key, value as Doc) }));
+      return new Response(JSON.stringify(rows), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
     const match = url.match(/documents\/(.+?)\?transaction=/);
     if (!match) return new Response('{}', { status: 404 });
     const key = decodeURIComponent(match[1]); const data = docs[key];
@@ -532,4 +542,22 @@ test('commercial invoice reservation rejects reuse of an idempotency key with ch
     actorUid: 'emp-1', requestId: 'payment-request-004', invoiceId: 'inv-payment-004', ownerUid: 'emp-1',
     amountMinor: 900000, currency: 'INR', description: 'Changed quote', campaignId: 'camp-pay',
   }), /idempotency key conflicts/);
+});
+
+
+test('Razorpay webhook resolves invoice by provider order ID when notes omit invoice ID', async () => {
+  const calls = installMock({
+    'invoices/inv-lookup': { id: 'inv-lookup', ownerUid: 'emp-1', providerOrderId: 'order-lookup', amountMinor: 450000, currency: 'INR', status: 'issued' },
+  });
+  const result = await backend.recordRazorpayWebhook({
+    eventId: 'razorpay-event-order-lookup', eventType: 'payment.captured', orderId: 'order-lookup',
+    paymentId: 'pay-lookup', status: 'captured', amountMinor: 450000, currency: 'INR',
+  });
+  assert.equal(result.statusApplied, true);
+  assert.ok(calls.some(call => call.url.endsWith(':runQuery')));
+  const commit = calls.find(call => call.url.includes(':commit'));
+  assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  const invoice = writes.find((write: any) => write.update?.name?.endsWith('/invoices/inv-lookup'));
+  assert.equal(invoice.update.fields.status.stringValue, 'paid');
 });
