@@ -14,7 +14,7 @@
 
 These are stacked candidate changes. Do not merge PR #41 or #43 independently of their base. PR #40's rollback diff still requires independent review. No production deployment, live database mutation, credential change or hosting configuration change is authorized by this engineering work.
 
-## 2. Implemented in the CTO candidate; CI still required
+## 2. Implemented in the CTO candidate
 
 ### Payment order idempotency
 - Invoice ID is deterministic for the authenticated employer UID + request ID.
@@ -41,12 +41,12 @@ These are stacked candidate changes. Do not merge PR #41 or #43 independently of
 **Not yet implemented:** refund lifecycle, partial refunds, chargeback/dispute handling, settlement reconciliation and automated stuck-reservation recovery. These remain release blockers for commercial live use.
 
 ### Dependency audit follow-up
-- The first PR #43 CI attempt passed typecheck and the matching/trusted-backend/commercial regression suites, then failed the high-severity dependency audit because Recharts resolved `es-toolkit@1.51.0`.
-- The candidate pins `es-toolkit@1.53.1` (the first fixed release identified for GHSA-mc5p-3gj7) in the root override and lockfile.
-- Re-run `npm ci` and the full audit on the exact latest PR #43 head; do not mark the audit gate passed until CI confirms it.
+- An earlier CI attempt identified a high-severity advisory affecting Recharts' resolved `es-toolkit@1.51.0`.
+- The candidate pins `es-toolkit@1.53.1` in the root override and lockfile.
+- The exact-head CI audit subsequently passed on candidate SHA `10fcb32745eae75d2638e2353a69d7f5420b7717`.
 
 ### Firestore server identity
-- Trusted Firestore writes now obtain Google Cloud access tokens through `google-auth-library` / Application Default Credentials.
+- Trusted Firestore writes obtain Google Cloud access tokens through `google-auth-library` / Application Default Credentials.
 - Optional `GOOGLE_SERVICE_ACCOUNT_JSON` is for a dedicated least-privilege service account where the host has no native workload identity.
 - `FIREBASE_PROJECT_ID` explicitly selects the server-side Firestore project; it must match the approved environment.
 - In-process rate-limit buckets are bounded to 10,000 entries and ingress proxy trust is configurable with `TRUST_PROXY_HOPS`.
@@ -55,13 +55,21 @@ These are stacked candidate changes. Do not merge PR #41 or #43 independently of
 
 **Not yet verified:** actual production service-account binding, least-privilege IAM roles, secret provisioning, access-token refresh, verified proxy-hop count and a real Firestore integration test on a non-production project.
 
-## 3. Mandatory release gates
+## 3. Exact-head CI evidence
+
+- Candidate SHA: `10fcb32745eae75d2638e2353a69d7f5420b7717`.
+- GitHub Actions workflow run #1174 (run ID `51554629391`) completed successfully on this exact head.
+- All 17 substantive steps succeeded: typecheck; matching, trusted-backend and commercial regression suites; high/critical dependency audit; Firebase Auth/Firestore emulator authorization tests; application build; startup smoke test; production-container build; production-container smoke test.
+- The successful CI result does not establish real Firestore integration, live Razorpay behavior, authenticated browser acceptance, production IAM correctness, load capacity or operational readiness.
+- A Vercel preview previously reported Ready; authenticated browser QA was not verified and is not claimed.
+
+## 4. Mandatory release gates
 
 | Gate | State | Evidence still required |
 |---|---|---|
 | PR #40 rollback review | OPEN | Full diff review; verify no later legitimate change is lost |
-| PR #41 dependencies | CI qualification reported PASS on run #868 | Verify final stacked candidate after PR #43 |
-| PR #43 payment/auth tests | PENDING | Production Gate on exact final head; fix every failure |
+| PR #41 dependencies | CI qualification reported PASS on run #868 | Revalidate after final stacked candidate changes |
+| PR #43 automated CI | PASS on SHA `10fcb327` | Re-run after any subsequent commit; retain exact SHA evidence |
 | Firestore authorization | PARTIAL | Real non-production integration with service identity + Emulator allow/deny matrix |
 | Production IAM | NOT VERIFIED | Dedicated service identity, minimum roles, project/database scoping, rotation |
 | Payment operations | NOT READY | Merchant activation, provider order reconciliation, refunds, settlement, GST/invoice policy |
@@ -74,9 +82,9 @@ These are stacked candidate changes. Do not merge PR #41 or #43 independently of
 | Operations | NOT READY | Monitoring/alerts, SLOs, on-call/support owner, incident response, credential rotation and release runbooks |
 | Independent review | OUTSTANDING | Independent security review and explicit owner release approval |
 
-## 4. CTO execution sequence
+## 5. CTO execution sequence
 
-1. Complete PR #43 code review and exact-head CI; fix all compile, unit, emulator, build and container failures.
+1. Complete PR #43 code review and exact-head CI; fix all compile, unit, emulator, build and container failures. **Automated CI gate for SHA `10fcb327` is complete.**
 2. Add non-production Firestore integration qualification using a dedicated least-privilege service identity; verify that end-user tokens cannot write server-owned collections.
 3. Complete payment lifecycle: provider response validation, webhook event coverage, refunds/partial refunds, settlement reconciliation, stuck-order reconciliation and audit reconstruction.
 4. Replace in-memory-only request throttles with an approved distributed control or verified edge policy; test proxy/IP handling and memory bounds.
@@ -86,7 +94,7 @@ These are stacked candidate changes. Do not merge PR #41 or #43 independently of
 8. Run a synthetic controlled pilot on the exact release candidate and capture attributable evidence.
 9. Obtain independent review and explicit release approval. Only then may a separate deployment authorization be considered.
 
-## 5. Release rule
+## 6. Release rule
 
 A green build, successful emulator test, open pull request, or code implementation is not proof of production readiness. Mark a gate PASS only when evidence is tied to the exact release SHA and environment. Do not use real candidate PII or live payment credentials during qualification.
 
