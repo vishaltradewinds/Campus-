@@ -167,3 +167,11 @@ Reviewed all application TypeScript/TSX source files in the current branch tree,
 - The Vercel GitHub integration reported its free daily deployment limit was exceeded. No upgrade or repeat deployment was requested; Vercel preview is not a release gate for this PR.
 
 Provider billing settings remain unverified. PR #43 remains draft/open/unmerged; production remains HOLD.
+
+
+## 10. Career Evidence pagination — 24 Dec 2026
+
+- Student history and admin review queue now use cursor pagination in 50-document pages, with deterministic ordering by `submittedAt DESC` and document ID descending.
+- Composite indexes are checked in and registered in Firebase CLI configuration. They are not yet deployed to the live Firebase project; deployment is a separate release action and remains blocked by the production HOLD.
+- The Firestore emulator regression tests cover multi-page student history, page exhaustion, duplicate prevention, stable ordering and the admin status filter. The first test attempt found cross-test fixture contamination; the admin fixture was isolated. Await exact-current-head CI before calling this gate passed.
+- Pagination bounds initial listener reads to 50 and charges additional reads only when a user requests older pages. It does not establish actual read volume, quota headroom or ₹0 billing.
