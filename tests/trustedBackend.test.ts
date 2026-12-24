@@ -75,6 +75,7 @@ test('GLOBAL_CONSENT rejects campaigns not targeted to the student institution',
 test('candidate projection enforces consent and minimizes unapproved fields', async () => {
   const calls = installMock({
     'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
     'campaigns/camp-1': { employerId: 'emp-1', requirement: { role: 'Analyst' } },
     'students/stu-1': { name: 'Candidate', institutionId: 'inst-1', email: 'candidate@example.com', program: 'B.Tech', branch: 'CSE', graduationYear: 2027, cgpa: 9.1, skills: [{ name: 'JS', category: 'technical', score: 90, badge: 'Gold' }], projects: [{ repo: 'secret-repo' }], campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1', updatedAt: 'consent-v1', academicDataShared: true, skillBenchmarksShared: true, projectReposShared: false, contactInfoShared: false } } },
   });
@@ -759,4 +760,27 @@ test('institution empanelment updates the curated public projection without cont
   assert.equal(publicWrite.update.fields.placementOfficerPhone, undefined);
   assert.equal(publicWrite.update.fields.accreditation, undefined);
   assert.equal(publicWrite.update.fields.specializations, undefined);
+});
+
+test('unverified employer cannot create a recruitment campaign', async () => {
+  installMock({ 'users/emp-1': { role: 'employer' }, 'employers/emp-1': { verificationStatus: 'pending' } });
+  await assert.rejects(() => backend.executeRecruitmentTransition({
+    actorUid: 'emp-1', requestId: 'campaign-unverified-1', action: 'CREATE_REQUIREMENT_CAMPAIGN',
+    payload: { requirement: { id: 'req-1', employerId: 'emp-1', title: 'Analyst' }, campaign: { id: 'camp-1', requirementId: 'req-1', employerId: 'emp-1', title: 'Analyst', targetedInstitutionIds: [] } },
+  }), /Employer verification is required/);
+});
+
+test('student can decline an invitation without granting employer data consent', async () => {
+  const calls = installMock({
+    'users/stu-1': { role: 'student' },
+    'opportunities/opp-decline': { id: 'opp-decline', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'invited', consentGranted: false },
+    'campaigns/camp-1': { id: 'camp-1', targetedInstitutionIds: ['inst-1'], employerId: 'emp-1', funnel: {} },
+    'students/stu-1': { institutionId: 'inst-1' },
+  });
+  await backend.executeRecruitmentTransition({ actorUid: 'stu-1', requestId: 'decline-without-consent-1', action: 'ADVANCE_CANDIDATE_STAGE', payload: { opportunityId: 'opp-decline', nextStage: 'declined' } });
+  const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit);
+  const body = JSON.parse(String(commit?.init?.body));
+  const opportunity = body.writes.find((w: any) => w.update.name.endsWith('/opportunities/opp-decline'));
+  assert.equal(opportunity.update.fields.consentGranted.booleanValue, false);
+  assert.equal(opportunity.update.fields.stage.stringValue, 'declined');
 });
