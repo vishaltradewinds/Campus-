@@ -24,3 +24,13 @@ test("live payment processing is disabled unless explicitly enabled", () => {
   assert.equal(isPaymentProcessingEnabled({ PAYMENTS_ENABLED: "TRUE" }), false);
   assert.equal(isPaymentProcessingEnabled({ PAYMENTS_ENABLED: "true" }), true);
 });
+
+test("Ollama is restricted to a loopback endpoint in strict zero-billing mode", async () => {
+  const { isLocalOllamaEndpoint } = await import("../src/lib/costControls");
+  assert.equal(isLocalOllamaEndpoint("http://127.0.0.1:11434"), true);
+  assert.equal(isLocalOllamaEndpoint("http://localhost:11434"), true);
+  assert.equal(isLocalOllamaEndpoint("http://[::1]:11434"), true);
+  assert.equal(isLocalOllamaEndpoint("https://api.example.com"), false);
+  assert.equal(isLocalOllamaEndpoint("http://10.0.0.5:11434"), false);
+  assert.equal(isLocalOllamaEndpoint("not-a-url"), false);
+});
