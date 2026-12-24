@@ -122,6 +122,14 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({ initialIsLogin = true,
         totalHiresCount: 0,
         reputationScore: 0
       }, { merge: true });
+      await setDoc(doc(db, 'publicEmployers', uid), {
+        id: uid,
+        name: companyName || displayName || (userEmail.split('@')[0] === 'recruiter' ? 'Employer Organization' : userEmail.split('@')[0]),
+        industry: companyIndustry || 'Industry not yet specified',
+        headquarters: companyHq || 'India',
+        verified: false,
+        verificationStatus: 'pending'
+      }, { merge: true });
     } else if (userRole === 'institution') {
       await setDoc(doc(db, 'institutions', uid), {
         id: uid,
@@ -157,6 +165,17 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({ initialIsLogin = true,
             ]
           }
         ]
+      }, { merge: true });
+      await setDoc(doc(db, 'publicInstitutions', uid), {
+        id: uid,
+        name: institutionName || displayName || userEmail.split('@')[0],
+        code: aisheCode || `INST-${Date.now().toString().slice(-4)}`,
+        type: collegeType,
+        state: collegeState,
+        city: collegeCity,
+        empanelmentStatus: 'pending_empanelment',
+        accreditation: naacRating,
+        specializations: []
       }, { merge: true });
     } else if (userRole === 'student') {
       const isIndep = studentRegistrationType === 'independent';
