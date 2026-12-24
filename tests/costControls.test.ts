@@ -32,5 +32,8 @@ test("Ollama is restricted to a loopback endpoint in strict zero-billing mode", 
   assert.equal(isLocalOllamaEndpoint("http://[::1]:11434"), true);
   assert.equal(isLocalOllamaEndpoint("https://api.example.com"), false);
   assert.equal(isLocalOllamaEndpoint("http://10.0.0.5:11434"), false);
+  assert.equal(isLocalOllamaEndpoint("http://localhost.attacker.example:11434"), false);
+  assert.equal(isLocalOllamaEndpoint("https://127.0.0.1:11434"), false);
+  assert.equal(isLocalOllamaEndpoint("file:///tmp/ollama"), false);
   assert.equal(isLocalOllamaEndpoint("not-a-url"), false);
 });
