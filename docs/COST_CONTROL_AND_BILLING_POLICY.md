@@ -167,3 +167,11 @@ Using the connected Render metrics interface, bandwidth observations were querie
 These are metrics observations, **not invoices, complete billing usage, or proof of zero cost**. The first service's metric series did not contain data through the query date, and the second service's empty series does not prove the service was never used. Workspace-level build minutes, bandwidth totals, free instance-hour consumption, payment method, spend limit, invoice ledger and any charges remain unverified.
 
 No service was suspended, deleted, reconfigured or redeployed.
+
+
+## 24 Dec 2026 — Career Evidence query budget update
+
+- Student evidence history and admin review queue now attach realtime listeners only to the first 50 records and load subsequent pages on demand using Firestore document cursors.
+- Both queries use deterministic `submittedAt DESC, __name__ DESC` ordering. The checked-in composite indexes are registered in `firebase.json` but have not been deployed to the live project.
+- Regression coverage includes multi-page traversal, stable ordering, duplicate-free page boundaries, exhaustion and the admin status filter. The first emulator run identified shared-fixture contamination; the fixture was isolated and the next emulator run is the acceptance check.
+- This is a source-level read bound, not measured production usage. Actual reads/writes, free-tier eligibility, linked billing state and invoice history remain unverified. Do not infer zero spend from the page size.
