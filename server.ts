@@ -1,4 +1,5 @@
 import express from "express";
+import { createHash } from "node:crypto";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
@@ -7,7 +8,7 @@ import { quoteHiringCampaign } from "./src/lib/commercial";
 import { razorpayWebhookDigest, verifyRazorpayWebhookSignature } from "./src/lib/paymentSecurity";
 import { z } from "zod";
 import { parseMatchInsightsJson } from "./src/lib/matchInsights";
-import { provisionCandidateProjection, executeRecruitmentTransition, executeTrustedProfileMutation, submitCareerEvidence, createCommercialInvoice, authorizeCommercialCampaign, recordRazorpayWebhook, type RecruitmentTransitionAction, type TrustedProfileMutationAction } from "./server/trustedBackend";
+import { provisionCandidateProjection, executeRecruitmentTransition, executeTrustedProfileMutation, submitCareerEvidence, createCommercialInvoice, reserveCommercialInvoice, authorizeCommercialCampaign, recordRazorpayWebhook, type RecruitmentTransitionAction, type TrustedProfileMutationAction } from "./server/trustedBackend";
 import { applyBaselineSecurityHeaders } from "./server/securityHeaders";
 
 dotenv.config();
@@ -77,13 +78,18 @@ app.post("/api/commercial/razorpay/order", rateLimit, verifyFirebaseIdToken, asy
  const parsed=schema.safeParse(req.body); if(!parsed.success)return res.status(400).json({error:"requestId, institutions, vacancies, campaignId and description are required"});
  const identity=res.locals.identity as VerifiedIdentity; const keyId=process.env.RAZORPAY_KEY_ID, keySecret=process.env.RAZORPAY_KEY_SECRET;
  if(!keyId||!keySecret)return res.status(503).json({error:"Payment provider is not configured"});
- await authorizeCommercialCampaign(identity.uid,parsed.data.campaignId,res.locals.firebaseIdToken as string);
  const quote=quoteHiringCampaign({institutions:parsed.data.institutions,vacancies:parsed.data.vacancies,currency:'INR'});
- const invoiceId=`inv-${crypto.randomUUID()}`; const receipt=invoiceId.slice(0,40);
+ const invoiceId=`inv-${createHash('sha256').update(`${identity.uid}:${parsed.data.requestId}`).digest('hex').slice(0,32)}`; const receipt=invoiceId.slice(0,40);
  try{
+  await authorizeCommercialCampaign(identity.uid,parsed.data.campaignId,res.locals.firebaseIdToken as string);
+  const reservation=await reserveCommercialInvoice({actorUid:identity.uid,firebaseIdToken:res.locals.firebaseIdToken as string,requestId:parsed.data.requestId,invoiceId,ownerUid:identity.uid,amountMinor:quote.totalMinor,currency:'INR',description:parsed.data.description,campaignId:parsed.data.campaignId});
+  if(reservation.replayed){
+   if(reservation.providerOrderId)return res.status(200).json({success:true,invoiceId,orderId:reservation.providerOrderId,keyId,amountMinor:quote.totalMinor,currency:'INR',quote,replayed:true});
+   return res.status(409).json({error:"This payment request is already reserved and requires order-creation reconciliation. Do not retry with a new requestId."});
+  }
   const authHeader=Buffer.from(`${keyId}:${keySecret}`).toString('base64');
   const providerResponse=await fetch('https://api.razorpay.com/v1/orders',{method:'POST',headers:{Authorization:`Basic ${authHeader}`,'Content-Type':'application/json'},body:JSON.stringify({amount:quote.totalMinor,currency:'INR',receipt,notes:{invoiceId,campaignId:parsed.data.campaignId,ownerUid:identity.uid}})});
-  if(!providerResponse.ok){const body=await providerResponse.text(); console.error('Razorpay order creation failed',body.slice(0,500)); return res.status(502).json({error:"Payment order could not be created"});}
+  if(!providerResponse.ok){console.error('Razorpay order creation failed',{status:providerResponse.status,invoiceId}); return res.status(502).json({error:"Payment order could not be created; invoice reservation requires reconciliation"});}
   const order=await providerResponse.json() as {id?:string;amount?:number;currency?:string}; if(!order.id) return res.status(502).json({error:"Payment provider returned no order identifier"});
   const result=await createCommercialInvoice({actorUid:identity.uid,firebaseIdToken:res.locals.firebaseIdToken as string,requestId:parsed.data.requestId,invoiceId,ownerUid:identity.uid,amountMinor:quote.totalMinor,currency:'INR',description:parsed.data.description,providerOrderId:order.id,campaignId:parsed.data.campaignId});
   return res.status(result.replayed?200:201).json({success:true,invoiceId,orderId:order.id,keyId,amountMinor:quote.totalMinor,currency:'INR',quote});
