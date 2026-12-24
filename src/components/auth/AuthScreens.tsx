@@ -131,10 +131,11 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({ initialIsLogin = true,
         verificationStatus: 'pending'
       }, { merge: true });
     } else if (userRole === 'institution') {
+      const institutionCode = aisheCode || `INST-${Date.now().toString().slice(-4)}`;
       await setDoc(doc(db, 'institutions', uid), {
         id: uid,
         name: institutionName || displayName || userEmail.split('@')[0],
-        code: aisheCode || `INST-${Date.now().toString().slice(-4)}`,
+        code: institutionCode,
         type: collegeType,
         state: collegeState,
         city: collegeCity,
@@ -169,7 +170,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({ initialIsLogin = true,
       await setDoc(doc(db, 'publicInstitutions', uid), {
         id: uid,
         name: institutionName || displayName || userEmail.split('@')[0],
-        code: aisheCode || `INST-${Date.now().toString().slice(-4)}`,
+        code: institutionCode,
         type: collegeType,
         state: collegeState,
         city: collegeCity,
