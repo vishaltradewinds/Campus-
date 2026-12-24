@@ -75,7 +75,7 @@ test('candidate projection enforces consent and minimizes unapproved fields', as
   const calls = installMock({
     'users/emp-1': { role: 'employer' },
     'campaigns/camp-1': { employerId: 'emp-1', requirement: { role: 'Analyst' } },
-    'students/stu-1': { name: 'Candidate', institutionId: 'inst-1', email: 'candidate@example.com', program: 'B.Tech', branch: 'CSE', graduationYear: 2027, cgpa: 9.1, skills: [{ name: 'JS', category: 'technical', score: 90, badge: 'Gold' }], projects: [{ repo: 'secret-repo' }], campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1', academicDataShared: true, skillBenchmarksShared: true, projectReposShared: false, contactInfoShared: false } } },
+    'students/stu-1': { name: 'Candidate', institutionId: 'inst-1', email: 'candidate@example.com', program: 'B.Tech', branch: 'CSE', graduationYear: 2027, cgpa: 9.1, skills: [{ name: 'JS', category: 'technical', score: 90, badge: 'Gold' }], projects: [{ repo: 'secret-repo' }], campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1', updatedAt: 'consent-v1', academicDataShared: true, skillBenchmarksShared: true, projectReposShared: false, contactInfoShared: false } } },
   });
   const result = await backend.provisionCandidateProjection({ actorUid: 'emp-1', campaignId: 'camp-1', studentId: 'stu-1', requestId: 'projection-1' });
   assert.equal(result.replayed, false);
@@ -381,6 +381,7 @@ test('candidate projection exposes only current verified evidence and excludes e
         'camp-evidence': {
           status: 'approved',
           employerId: 'emp-1',
+          updatedAt: 'consent-evidence-v1',
           skillBenchmarksShared: true,
           academicDataShared: false,
           projectReposShared: false,
@@ -605,4 +606,51 @@ test('a subsequent payment authorization can recover a previously failed invoice
   const writes = JSON.parse(String(commit?.init?.body)).writes;
   const invoice = writes.find((write: any) => write.update?.name?.endsWith('/invoices/inv-retry'));
   assert.equal(invoice.update.fields.status.stringValue, 'authorized');
+});
+
+
+test('re-provisioning refreshes an existing candidate projection after consent scope changes', async () => {
+  const calls = installMock({
+    'users/emp-1': { role: 'employer' },
+    'campaigns/camp-refresh': { employerId: 'emp-1', requirement: { role: 'Analyst' } },
+    'students/stu-refresh': {
+      name: 'Candidate', institutionId: 'inst-1', program: 'B.Tech', email: 'candidate@example.com',
+      campaignConsents: { 'camp-refresh': { status: 'approved', employerId: 'emp-1', updatedAt: 'consent-v2', academicDataShared: false, skillBenchmarksShared: false, projectReposShared: false, contactInfoShared: false } },
+    },
+    'candidateProfiles/existing-profile': { studentId: 'stu-refresh', employerId: 'emp-1', campaignId: 'camp-refresh', projectionVersion: 2 },
+  });
+  await backend.provisionCandidateProjection({ actorUid: 'emp-1', campaignId: 'camp-refresh', studentId: 'stu-refresh', requestId: 'projection-refresh-1' });
+  const commit = calls.find(call => call.url.includes(':commit'));
+  assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  const projection = writes.find((write: any) => write.update?.name?.includes('/candidateProfiles/'));
+  assert.ok(projection);
+  assert.equal(projection.update.fields.consentUpdatedAt.stringValue, 'consent-v2');
+  assert.equal(projection.update.fields.projectionVersion.integerValue, '3');
+  assert.equal(projection.update.fields.email, undefined);
+  assert.equal(projection.update.fields.program, undefined);
+  assert.equal(projection.update.fields.verifiedEvidence.arrayValue.values.length, 0);
+});
+
+test('evidence claims are excluded unless their matching consent scope is enabled', async () => {
+  const calls = installMock({
+    'users/emp-1': { role: 'employer' },
+    'campaigns/camp-scope': { employerId: 'emp-1', requirement: { role: 'Analyst' } },
+    'students/stu-scope': {
+      name: 'Candidate', institutionId: 'inst-1', evidenceIds: ['ev-skill-hidden', 'ev-project-hidden'],
+      campaignConsents: { 'camp-scope': { status: 'approved', employerId: 'emp-1', updatedAt: 'consent-scope-v1', academicDataShared: false, skillBenchmarksShared: false, projectReposShared: false, contactInfoShared: false } },
+    },
+    'careerEvidence/ev-skill-hidden': { id: 'ev-skill-hidden', studentId: 'stu-scope', claimType: 'skill', claimKey: 'sql', claimValue: 'Expert SQL', status: 'verified' },
+    'careerEvidence/ev-project-hidden': { id: 'ev-project-hidden', studentId: 'stu-scope', claimType: 'project', claimKey: 'repo', claimValue: 'private-repo', status: 'verified' },
+  });
+  await backend.provisionCandidateProjection({ actorUid: 'emp-1', campaignId: 'camp-scope', studentId: 'stu-scope', requestId: 'projection-scope-1' });
+  const commit = calls.find(call => call.url.includes(':commit'));
+  assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  const projection = writes.find((write: any) => write.update?.name?.includes('/candidateProfiles/'));
+  assert.ok(projection);
+  const fields = projection.update.fields;
+  assert.equal(fields.verifiedEvidence.arrayValue.values.length, 0);
+  assert.equal(fields.verifiedSkills, undefined);
+  assert.equal(fields.projects, undefined);
 });
