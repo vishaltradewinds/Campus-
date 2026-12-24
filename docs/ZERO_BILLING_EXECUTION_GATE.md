@@ -175,3 +175,10 @@ Provider billing settings remain unverified. PR #43 remains draft/open/unmerged;
 - Composite indexes are checked in and registered in Firebase CLI configuration. They are not yet deployed to the live Firebase project; deployment is a separate release action and remains blocked by the production HOLD.
 - The Firestore emulator regression tests cover multi-page student history, page exhaustion, duplicate prevention, stable ordering and the admin status filter. The first test attempt found cross-test fixture contamination; the admin fixture was isolated. Await exact-current-head CI before calling this gate passed.
 - Pagination bounds initial listener reads to 50 and charges additional reads only when a user requests older pages. It does not establish actual read volume, quota headroom or ₹0 billing.
+
+
+## 24 Dec 2026 — CI status and remaining zero-billing evidence
+
+- Exact PR head `48b705827cddb18f34945c36c6975c4d9bb6b40b` passed Production Gate run #1203 (`51560897809`), including Firestore/Auth emulator authorization tests and production-container build/smoke.
+- This is not evidence of zero spend or live Firebase free-tier eligibility. Project billing linkage, plan, named database quota, live index state and real usage remain unverified.
+- No live Firebase changes, deployment, merge or paid activation occurred. Maintain the no-surprise-billing gate and production HOLD.
