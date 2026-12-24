@@ -253,6 +253,13 @@ export async function createCommercialInvoice(input:{actorUid:string;requestId:s
   }catch(e){await rollback(t);throw e;}
  });
 }
+async function findInvoiceByProviderOrderId(orderId:string, transaction:string){
+ const rows=await request<Array<{document?:Doc}>>(`${BASE}:runQuery`,{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'invoices'}],where:{fieldFilter:{field:{fieldPath:'providerOrderId'},op:'EQUAL',value:{stringValue:orderId}}},limit:2},transaction})});
+ const matches=(rows||[]).map(row=>row.document).filter(Boolean) as Doc[];
+ if(matches.length>1)throw new Error('Multiple invoices are linked to the same payment order');
+ return matches.length?fromDoc(matches[0]):null;
+}
+
 export async function recordRazorpayWebhook(input:{eventId:string;eventType:string;orderId?:string;paymentId?:string;invoiceId?:string;status:string;amountMinor?:number;currency?:string}){
  const t=await begin(); try{
   if(!input.eventId||input.eventId.length>200)throw new Error('Invalid webhook event identifier');
