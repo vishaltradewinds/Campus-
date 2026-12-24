@@ -246,3 +246,14 @@ A green build, successful emulator test, open pull request, or code implementati
 - Production startup now requires an explicit `RATE_LIMIT_EXPECTED_INSTANCES` setting and refuses values other than `1`. This prevents knowingly deploying the process-local limiter as a multi-instance control. It does not discover or enforce host autoscaling at runtime; the actual host must be configured to one instance. If that cannot be guaranteed, deployment remains blocked until a shared limiter is separately approved and implemented.
 - No Redis, database, paid service, new provider, or billing change was introduced. The process-local limiter remains unsuitable for horizontal scaling; official express-rate-limit documentation confirms its memory store does not synchronize counters across servers (<https://github.com/express-rate-limit/express-rate-limit/blob/main/docs/reference/stores.mdx>).
 - Tests/builds/emulator/browser checks remain deferred by owner instruction. These edits have no exact-head validation claim.
+
+
+## 24 Dec 2026 — Tenant workflow and consent-boundary hardening (source-only)
+
+- Institutional student activation now requires the related employer call to be in `accepted` or `countered` state, confirms the call institution is the acting institution, and rechecks that the campaign employer and targeted-institution list match the call before creating opportunities.
+- Student consent decisions, per-campaign consent-scope values, and global consent decisions now require actual JSON booleans. Strings such as `"false"` can no longer be coerced to truthy approval.
+- Existing ownership checks remain in place for employer campaign creation/calls, institution call responses, institution-owned student activation, student-owned consent and opportunity transitions.
+- Administrator role provisioning now blocks self-role changes and all single-actor creation or modification of `super_admin` accounts. A dedicated dual-control approval workflow remains unimplemented and is a release gate; the restriction is fail-closed.
+- Rate-limit counters are bounded without evicting active entries. At capacity, new keys are throttled. Keys use hashed normalized route templates. Proxy trust defaults to zero and must be explicitly configured after topology verification.
+- Production startup requires an explicit single-instance rate-limit declaration. This is a guardrail, not proof of host topology. The operator must separately verify that the selected host cannot scale beyond one instance until a shared limiter is approved.
+- No tests/build/emulator/browser validation was run. All source changes remain unqualified at the exact current head.
