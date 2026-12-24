@@ -87,7 +87,7 @@ test('candidate projection enforces consent and minimizes unapproved fields', as
 test('ADVANCE_CANDIDATE_STAGE counts a stage only once per opportunity', async () => {
   const calls = installMock({
     'users/stu-1': { role: 'student' },
-    'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'offered', funnelCountedStages: {} },
+    'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'offered', consentGranted: true, funnelCountedStages: {} },
     'campaigns/camp-1': { id: 'camp-1', funnel: { offersMade: 1, offersAccepted: 0 }, requirement: {} },
     'students/stu-1': { placementStatus: 'in_process' },
   });
@@ -101,7 +101,7 @@ test('ADVANCE_CANDIDATE_STAGE counts a stage only once per opportunity', async (
 test('candidate stage transitions reject illegal jumps and require role-appropriate evidence', async () => {
   installMock({
     'users/emp-1': { role: 'employer' },
-    'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'invited' },
+    'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'invited', consentGranted: true },
     'campaigns/camp-1': { id: 'camp-1', funnel: {} },
   });
   await assert.rejects(
@@ -123,7 +123,7 @@ test('candidate stage transitions reject illegal jumps and require role-appropri
 test('joining is the placement outcome; accepting an offer does not mark the student placed', async () => {
   const calls = installMock({
     'users/stu-1': { role: 'student' },
-    'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'offered' },
+    'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'offered', consentGranted: true },
     'campaigns/camp-1': { id: 'camp-1', funnel: {} },
     'students/stu-1': { placementStatus: 'in_process' },
   });
@@ -140,7 +140,6 @@ test('joining is the placement outcome; accepting an offer does not mark the stu
 
 test('canonical recruitment transition matrix accepts every permitted edge', async () => {
   const cases = [
-    ['invited','assessment_pending','emp-1', { nextStage: 'assessment_pending' }],
     ['assessment_pending','assessment_completed','stu-1', { nextStage: 'assessment_completed', meta: { assessmentResponse: 'I would validate the requirements, identify constraints, propose a measurable solution, test the result, and document the evidence and trade-offs.', assessmentTemplateId: 'engineering' } }],
     ['assessment_completed','shortlisted','emp-1', { nextStage: 'shortlisted' }],
     ['shortlisted','interviewing','emp-1', { nextStage: 'interviewing' }],
@@ -164,6 +163,8 @@ test('canonical recruitment transition matrix accepts every permitted edge', asy
         campaignId: 'camp-1', stage: from,
       },
       'campaigns/camp-1': { id: 'camp-1', funnel: {} },
+      ...(from === 'invited' && payload.nextStage === 'declined' ? {} : { }),
+      'opportunities/opp-matrix': { consentGranted: from !== 'invited' || payload.nextStage === 'declined' ? false : true },
       ...(payload.nextStage === 'joined' ? { 'students/stu-1': { placementStatus: 'in_process' } } : {}),
     });
     await assert.doesNotReject(() => backend.executeRecruitmentTransition({
@@ -197,7 +198,7 @@ test('verified skill mutation requires super admin and stamps the actual verifie
 });
 
 test('direct student registration cannot self-verify platform credentials', async () => {
-  const calls = installMock({ 'users/stu-2': { role: 'student' } });
+  const calls = installMock({ 'users/stu-2': { role: 'student', email: 'candidate@example.com' } });
   await backend.executeTrustedProfileMutation({
     actorUid: 'stu-2', requestId: 'register-stu-2', action: 'REGISTER_INDEPENDENT_CANDIDATE',
     payload: { candidateData: { id: 'attacker-id', name: 'Candidate', email: 'candidate@example.com', program: 'B.Tech', branch: 'CSE', independentCredentials: { collegeName: 'College', state: 'MP', city: 'Indore', degree: 'B.Tech', branch: 'CSE', graduationYear: 2027, cgpa: 8.5 }, platformVerificationStatus: 'verified' } }
@@ -676,4 +677,41 @@ test('candidate projection fails closed before fan-out when evidence references 
   );
   assert.equal(calls.some(call => /documents\/careerEvidence\//.test(call.url)), false);
   assert.equal(calls.some(call => call.url.includes(':commit')), false);
+});
+
+
+test('verified evidence cannot rely on unregistered assessment providers or platform source labels', async () => {
+  installMock({
+    'users/admin-1': { role: 'super_admin' },
+    'careerEvidence/e-provider': {
+      id: 'e-provider', studentId: 'stu-1', status: 'under_review',
+      sourceType: 'assessment_provider', sourceId: 'provider-1', lineageHash: 'seed',
+    },
+  });
+  await assert.rejects(() => backend.executeTrustedProfileMutation({
+    actorUid: 'admin-1', requestId: 'evidence-provider-deny', action: 'REVIEW_CAREER_EVIDENCE',
+    payload: { evidenceId: 'e-provider', status: 'verified' },
+  }), /registered institution or verified employer source/);
+});
+
+test('invalid evidence dispute outcomes are rejected instead of defaulting to rejection', async () => {
+  installMock({
+    'users/admin-1': { role: 'super_admin' },
+    'careerEvidence/e-dispute': { id: 'e-dispute', studentId: 'stu-1', status: 'verified', disputeStatus: 'open', lineageHash: 'seed' },
+  });
+  await assert.rejects(() => backend.executeTrustedProfileMutation({
+    actorUid: 'admin-1', requestId: 'evidence-dispute-invalid-outcome', action: 'RESOLVE_CAREER_EVIDENCE_DISPUTE',
+    payload: { evidenceId: 'e-dispute', outcome: 'something-else', resolution: 'This is a valid length resolution note.' },
+  }), /Invalid dispute resolution outcome/);
+});
+
+test('employer cannot advance an invited opportunity without explicit student consent', async () => {
+  installMock({
+    'users/emp-1': { role: 'employer' },
+    'opportunities/opp-no-consent': { id: 'opp-no-consent', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'invited', consentGranted: false },
+  });
+  await assert.rejects(() => backend.executeRecruitmentTransition({
+    actorUid: 'emp-1', requestId: 'advance-without-consent', action: 'ADVANCE_CANDIDATE_STAGE',
+    payload: { opportunityId: 'opp-no-consent', nextStage: 'assessment_pending' },
+  }), /Candidate consent is required/);
 });
