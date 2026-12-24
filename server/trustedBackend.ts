@@ -263,16 +263,25 @@ async function findInvoiceByProviderOrderId(orderId:string, transaction:string){
 export async function recordRazorpayWebhook(input:{eventId:string;eventType:string;orderId?:string;paymentId?:string;invoiceId?:string;status:string;amountMinor?:number;currency?:string}){
  const t=await begin(); try{
   if(!input.eventId||input.eventId.length>200)throw new Error('Invalid webhook event identifier');
-  if(!input.orderId)throw new Error('Payment webhook is missing its provider order identifier');
-  const existing=await readTx(nameOf('billingEvents',input.eventId),t); if(existing){await rollback(t);return {replayed:true};}
+  const supportedEvents=['payment.authorized','payment.captured','payment.failed','order.paid'];
+  if(!supportedEvents.includes(input.eventType))throw new Error('Unsupported Razorpay webhook event');
+  if(!input.orderId||input.orderId.length>128||/[\\/]/.test(input.orderId))throw new Error('Payment webhook is missing a valid provider order identifier');
+  if(input.eventType.startsWith('payment.')&&(!input.paymentId||input.paymentId.length>128||/[\\/]/.test(input.paymentId)))throw new Error('Payment webhook is missing a valid provider payment identifier');
+  const expectedStatus:Record<string,string>={'payment.authorized':'authorized','payment.captured':'captured','payment.failed':'failed','order.paid':'paid'};
+  if(input.status!==expectedStatus[input.eventType])throw new Error('Payment status does not match the webhook event type');
+  if(!Number.isSafeInteger(input.amountMinor)||Number(input.amountMinor)<=0)throw new Error('Payment webhook amount is invalid');
+  if(!/^[A-Z]{3}$/.test(String(input.currency||'').toUpperCase()))throw new Error('Payment webhook currency is invalid');
+  // Provider event IDs are external input. Hash before using as a Firestore document ID.
+  const eventDocumentId=hash(`razorpay-webhook:${input.eventId}`);
+  const existing=await readTx(nameOf('billingEvents',eventDocumentId),t); if(existing){await rollback(t);return {replayed:true};}
   const invoice=input.invoiceId?await readTx(nameOf('invoices',input.invoiceId),t):await findInvoiceByProviderOrderId(input.orderId,t);
   if(!invoice)throw new Error('Invoice for payment order was not found');
   if(invoice.providerOrderId!==input.orderId)throw new Error('Payment order does not match the invoice');
   if(!Number.isInteger(input.amountMinor)||input.amountMinor!==invoice.amountMinor)throw new Error('Payment amount does not match the invoice');
   if(String(input.currency||'').toUpperCase()!==String(invoice.currency||'').toUpperCase())throw new Error('Payment currency does not match the invoice');
   const now=new Date().toISOString();
-  const event={id:input.eventId,eventId:input.eventId,ownerUid:invoice.ownerUid,type:input.eventType,provider:'razorpay',orderId:input.orderId,paymentId:input.paymentId||'',invoiceId:invoice.id,status:input.status,amountMinor:input.amountMinor,currency:String(input.currency).toUpperCase(),timestamp:now,immutable:true};
-  const writes:any[]=[{name:nameOf('billingEvents',input.eventId),data:event}];
+  const event={id:eventDocumentId,eventId:input.eventId,ownerUid:invoice.ownerUid,type:input.eventType,provider:'razorpay',orderId:input.orderId,paymentId:input.paymentId||'',invoiceId:invoice.id,status:input.status,amountMinor:input.amountMinor,currency:String(input.currency).toUpperCase(),timestamp:now,immutable:true};
+  const writes:any[]=[{name:nameOf('billingEvents',eventDocumentId),data:event}];
   const nextStatus=input.eventType==='payment.captured'||input.eventType==='order.paid'?'paid':input.eventType==='payment.failed'?'payment_failed':input.eventType==='payment.authorized'?'authorized':null;
   const currentStatus=String(invoice.status||'issued');
   const canAdvance=nextStatus==='paid'
