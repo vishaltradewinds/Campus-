@@ -471,8 +471,7 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
  const o=await must('opportunities',p.opportunityId);
  role(actor,['employer','institution','student']);
  if(actor.role==='employer'&&o.employerId!==input.actorUid)throw new Error('Employer is not authorized for this opportunity');
- const campaignEmployer=await must('employers',String(o.employerId));if(campaignEmployer.verificationStatus!=='verified')throw new Error('The campaign employer is not currently verified');
- if(actor.role==='employer'&&campaignEmployer.verificationStatus!=='verified')throw new Error('Only a verified employer may advance candidate stages');
+ if(actor.role!=='student'){const campaignEmployer=await must('employers',String(o.employerId));if(campaignEmployer.verificationStatus!=='verified')throw new Error('The campaign employer is not currently verified');}
  if(actor.role==='institution'&&o.institutionId!==input.actorUid)throw new Error('Institution is not authorized for this opportunity');
  if(actor.role==='institution'){const institution=await must('institutions',input.actorUid);if(institution.empanelmentStatus!=='empanelled')throw new Error('Only an empanelled institution may advance candidate stages');}
  if(actor.role==='student'&&o.studentId!==input.actorUid)throw new Error('Student is not authorized for this opportunity');
