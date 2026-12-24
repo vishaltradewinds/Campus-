@@ -123,7 +123,7 @@ Reviewed all application TypeScript/TSX source files in the current branch tree,
 - `src/context/AuthContext.tsx`: one point read of `users/{uid}` after auth state changes; no polling loop. A manual `refreshUserData` also performs one point read.
 - `src/context/TalentNetworkContext.tsx`: role-dependent live listeners. Super-admin currently attaches five bounded collection listeners plus opportunities and users; employer and institution roles attach role-filtered/bounded directory and operational listeners; student attaches a one-document self-profile listener and bounded opportunities. Collection listener caps are 100–500 docs; all subscriptions are cleaned up on effect teardown. The effect now keys on UID/role/super-admin primitives to avoid unrelated user-data object changes restarting listeners.
 - `src/components/admin/CareerEvidenceReviewPanel.tsx`: review queue is capped at 100 pending/under-review records.
-- `src/components/student/CareerPassportEvidencePanel.tsx`: previously unbounded per-student evidence listener is now ordered by newest submission and capped at 100. UI explicitly warns when 100 are returned that older history is not included; a paginated history view remains future work.
+- `src/components/student/CareerPassportEvidencePanel.tsx`: previously unbounded per-student evidence listener is now capped at 100 without a composite order index. UI explicitly warns when 100 are returned that older history may be omitted; a paginated history view remains future work.
 - No Firestore `setInterval` polling was found in the reviewed source files. Other timers found in UI components are short-lived toast/debounce timers, not database polling.
 - `src/context/AuthContext.tsx` and auth screens use point reads/writes for the signed-in user's own profile; no broad auth-time collection scan was found.
 
@@ -143,6 +143,6 @@ Reviewed all application TypeScript/TSX source files in the current branch tree,
 
 ### Latest change
 
-- `src/components/student/CareerPassportEvidencePanel.tsx` now orders by `submittedAt` descending and caps the realtime query at 100 records; it surfaces a truncation notice when the cap is reached.
-- Code commit: `f45eb2c42f67ea1a6695832a64555d206af08a51`.
+- `src/components/student/CareerPassportEvidencePanel.tsx` now caps the realtime query at 100 records without introducing a new composite index requirement; it surfaces a truncation notice when the cap is reached.
+- Code commits: `f45eb2c42f67ea1a6695832a64555d206af08a51` (initial cap), `fd9e5dabb8a6bce6795b648750e8984ae1fefb52` (removed composite-index dependency).
 - Exact-head typecheck/build/emulator/production-container workflow is still required; no local execution was performed by this source-only pass.
