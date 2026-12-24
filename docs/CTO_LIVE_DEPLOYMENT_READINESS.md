@@ -197,3 +197,12 @@ A green build, successful emulator test, open pull request, or code implementati
 - Firebase Identity Toolkit lookup has an 8-second deadline from the preceding auth hardening commit.
 - Code commit: `7b0ac3bbb39dc455c3f26fc4c8adfdcd511e9283`.
 - Tests/build/emulator/browser/deployment validation remain deferred by owner instruction. No provider settings, credentials, billing, live payment calls, merge, or deployment were changed.
+
+
+## 24 Dec 2026 — Realtime pagination cursor correction (engineering-only; tests deferred)
+
+- Student evidence history and the admin review queue now refresh their first-page cursor on every realtime snapshot, including after older pages have been loaded.
+- Previously, the cursor stopped tracking the live first page after the user loaded older records. A new submission or a status transition could move the page boundary while leaving a stale cursor, potentially skipping the record at that boundary on the next page request.
+- Existing deduplication remains in place; the older-page list is preserved while the live first page updates.
+- Commits: student panel `fafab75278db0cf16981ba3300484d47e78bb196`; admin panel `427decb6435e9e3372f037370ea62936bc828da1`.
+- Tests/build/emulator/browser validation intentionally deferred. Exact-head acceptance remains OPEN.
