@@ -574,3 +574,35 @@ test('trusted Firestore writes use server credentials, not the end-user Firebase
   assert.ok(authorizationHeaders.length > 0);
   assert.ok(authorizationHeaders.every(value => value === 'Bearer test-token'));
 });
+
+
+test('late payment failure cannot downgrade an authorized invoice', async () => {
+  const calls = installMock({
+    'invoices/inv-authorized': { id: 'inv-authorized', ownerUid: 'emp-1', providerOrderId: 'order-authorized', amountMinor: 450000, currency: 'INR', status: 'authorized' },
+  });
+  const result = await backend.recordRazorpayWebhook({
+    eventId: 'razorpay-event-stale-failure', eventType: 'payment.failed', orderId: 'order-authorized',
+    paymentId: 'pay-authorized', invoiceId: 'inv-authorized', status: 'failed', amountMinor: 450000, currency: 'INR',
+  });
+  assert.equal(result.statusApplied, false);
+  const commit = calls.find(call => call.url.includes(':commit'));
+  assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  assert.equal(writes.some((write: any) => write.update?.name?.endsWith('/invoices/inv-authorized')), false);
+});
+
+test('a subsequent payment authorization can recover a previously failed invoice', async () => {
+  const calls = installMock({
+    'invoices/inv-retry': { id: 'inv-retry', ownerUid: 'emp-1', providerOrderId: 'order-retry', amountMinor: 450000, currency: 'INR', status: 'payment_failed' },
+  });
+  const result = await backend.recordRazorpayWebhook({
+    eventId: 'razorpay-event-retry-authorized', eventType: 'payment.authorized', orderId: 'order-retry',
+    paymentId: 'pay-retry', invoiceId: 'inv-retry', status: 'authorized', amountMinor: 450000, currency: 'INR',
+  });
+  assert.equal(result.statusApplied, true);
+  const commit = calls.find(call => call.url.includes(':commit'));
+  assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  const invoice = writes.find((write: any) => write.update?.name?.endsWith('/invoices/inv-retry'));
+  assert.equal(invoice.update.fields.status.stringValue, 'authorized');
+});
