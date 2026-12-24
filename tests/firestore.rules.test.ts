@@ -196,6 +196,7 @@ test('Career Passport evidence pagination is stable, duplicate-free, and exhaust
 });
 
 test('Career Passport admin queue pagination supports status-in filter and excludes other students', async () => {
+  await testEnv.clearFirestore();
   const admin = roleContext('admin-evidence-page', 'super_admin');
   const rows: Record<string, Record<string, unknown>> = {};
   for (let index = 0; index < 61; index += 1) {
