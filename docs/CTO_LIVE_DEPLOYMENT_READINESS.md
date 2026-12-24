@@ -257,3 +257,13 @@ A green build, successful emulator test, open pull request, or code implementati
 - Rate-limit counters are bounded without evicting active entries. At capacity, new keys are throttled. Keys use hashed normalized route templates. Proxy trust defaults to zero and must be explicitly configured after topology verification.
 - Production startup requires an explicit single-instance rate-limit declaration. This is a guardrail, not proof of host topology. The operator must separately verify that the selected host cannot scale beyond one instance until a shared limiter is approved.
 - No tests/build/emulator/browser validation was run. All source changes remain unqualified at the exact current head.
+
+
+## 24 Dec 2026 — Two-person super-admin role change workflow (source-only)
+
+- Added `REQUEST_SUPER_ADMIN_ROLE_CHANGE`: a super-admin may request a role change for a different account. The transaction records the requested role, observed current role, requester, 24-hour expiry and immutable audit linkage. It does not change the target account.
+- Added `APPROVE_SUPER_ADMIN_ROLE_CHANGE`: a second, distinct super-admin must approve the pending request. The transaction rejects self-approval, target-as-approver, expired/non-pending requests and any target account whose role changed since the request.
+- Approval atomically updates the user role and marks the request approved. Both request and approval are audit-logged through the existing trusted mutation transaction.
+- The legacy single-actor `PROVISION_USER_ROLE` action remains fail-closed for super-admin creation/modification and self-role changes. The new workflow is the only path for those role changes.
+- This implementation does not yet provide a dedicated admin UI or a pending-request listing endpoint. Authorized super-admins need a secure operational view of pending request IDs before this can be used ergonomically; this is a release gate. The backend actions are not evidence of production readiness.
+- Tests/builds/emulator/browser checks remain deferred. Exact-head validation remains OPEN.
