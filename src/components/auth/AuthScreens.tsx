@@ -179,8 +179,10 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({ initialIsLogin = true,
         specializations: []
       }, { merge: true });
     } else if (userRole === 'student') {
-      const isIndep = studentRegistrationType === 'independent';
       const selectedInst = institutions.find(i => i.id === selectedInstitutionId);
+      // If no currently empanelled institution is selected, register as a direct candidate;
+      // never create a campus-linked record with an empty or unverified institution ID.
+      const isIndep = studentRegistrationType === 'independent' || !selectedInst;
       
       const parsedSkills = skillsInput
         .split(',')
