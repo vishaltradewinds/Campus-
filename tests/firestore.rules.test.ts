@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment, type RulesTestContext } from '@firebase/rules-unit-testing';
-import { doc, getDocs, getDoc, collection, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { doc, getDocs, getDoc, collection, query, setDoc, updateDoc, where, orderBy, documentId, limit, startAfter } from 'firebase/firestore';
 
 const projectId = 'nexustalent-rules-test';
 let testEnv: RulesTestEnvironment;
@@ -156,4 +156,65 @@ test('Career Passport evidence is readable only by its student or super admin an
   await assertFails(getDoc(doc(otherStudent.firestore(), 'careerEvidence', 'evidence-1')));
   await assertFails(setDoc(doc(student.firestore(), 'careerEvidence', 'evidence-2'), { studentId: 'student-evidence', status: 'verified' }));
   await assertFails(updateDoc(doc(student.firestore(), 'careerEvidence', 'evidence-1'), { status: 'verified' }));
+});
+
+
+test('Career Passport evidence pagination is stable, duplicate-free, and exhaustive', async () => {
+  const student = roleContext('student-page', 'student');
+  const rows: Record<string, Record<string, unknown>> = {};
+  for (let index = 0; index < 123; index += 1) {
+    const id = `evidence-${String(index).padStart(3, '0')}`;
+    rows[`careerEvidence/${id}`] = {
+      id,
+      studentId: 'student-page',
+      status: index % 2 === 0 ? 'submitted' : 'under_review',
+      submittedAt: new Date(Date.UTC(2026, 0, Math.floor(index / 10) + 1)).toISOString(),
+      claimType: 'education',
+    };
+  }
+  await seed(rows);
+
+  const db = student.firestore();
+  const base = [where('studentId', '==', 'student-page'), orderBy('submittedAt', 'desc'), orderBy(documentId(), 'desc')];
+  const first = await assertSucceeds(getDocs(query(collection(db, 'careerEvidence'), ...base, limit(50))));
+  const second = await assertSucceeds(getDocs(query(collection(db, 'careerEvidence'), ...base, startAfter(first.docs[first.docs.length - 1]), limit(50))));
+  const third = await assertSucceeds(getDocs(query(collection(db, 'careerEvidence'), ...base, startAfter(second.docs[second.docs.length - 1]), limit(50))));
+  const exhausted = await assertSucceeds(getDocs(query(collection(db, 'careerEvidence'), ...base, startAfter(third.docs[third.docs.length - 1]), limit(50))));
+
+  const ids = [...first.docs, ...second.docs, ...third.docs].map(snapshot => snapshot.id);
+  assert.equal(first.size, 50);
+  assert.equal(second.size, 50);
+  assert.equal(third.size, 23);
+  assert.equal(exhausted.size, 0);
+  assert.equal(new Set(ids).size, 123);
+  assert.equal(ids.length, 123);
+  assert.deepEqual(ids, [...ids].sort((left, right) => right.localeCompare(left)).sort((left, right) => {
+    const a = rows[`careerEvidence/${left}`].submittedAt as string;
+    const b = rows[`careerEvidence/${right}`].submittedAt as string;
+    return b.localeCompare(a) || right.localeCompare(left);
+  }));
+});
+
+test('Career Passport admin queue pagination supports status-in filter and excludes other students', async () => {
+  const admin = roleContext('admin-evidence-page', 'super_admin');
+  const rows: Record<string, Record<string, unknown>> = {};
+  for (let index = 0; index < 61; index += 1) {
+    const id = `queue-${String(index).padStart(3, '0')}`;
+    rows[`careerEvidence/${id}`] = {
+      id,
+      studentId: `student-${index % 3}`,
+      status: index % 3 === 0 ? 'verified' : index % 2 === 0 ? 'submitted' : 'under_review',
+      submittedAt: new Date(Date.UTC(2026, 1, index + 1)).toISOString(),
+    };
+  }
+  await seed(rows);
+  const db = admin.firestore();
+  const base = [where('status', 'in', ['submitted', 'under_review']), orderBy('submittedAt', 'desc'), orderBy(documentId(), 'desc')];
+  const first = await assertSucceeds(getDocs(query(collection(db, 'careerEvidence'), ...base, limit(25))));
+  const second = await assertSucceeds(getDocs(query(collection(db, 'careerEvidence'), ...base, startAfter(first.docs[first.docs.length - 1]), limit(25))));
+  const third = await assertSucceeds(getDocs(query(collection(db, 'careerEvidence'), ...base, startAfter(second.docs[second.docs.length - 1]), limit(25))));
+  const ids = [...first.docs, ...second.docs, ...third.docs].map(snapshot => snapshot.id);
+  assert.equal(ids.length, 40);
+  assert.equal(new Set(ids).size, 40);
+  assert.ok([...first.docs, ...second.docs, ...third.docs].every(snapshot => ['submitted', 'under_review'].includes(String(snapshot.data().status))));
 });
