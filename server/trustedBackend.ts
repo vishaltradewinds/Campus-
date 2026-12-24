@@ -109,12 +109,12 @@ export async function executeTrustedProfileMutation(input:TrustedProfileMutation
     }
     case 'UPDATE_EMPLOYER_VERIFICATION':{
      admin(); const id=String(p.employerId||''),status=String(p.status); const e=await must('employers',id); if(!['pending','verified','rejected'].includes(status))throw new Error('Invalid employer verification status');
-     writes.push({name:nameOf('employers',id),data:{...e,verificationStatus:status,verifiedByAdmin:status==='verified',verificationNotes:p.notes!==undefined?String(p.notes):e.verificationNotes}}); ids.push(id); break;
+     writes.push({name:nameOf('employers',id),data:{...e,verificationStatus:status,verifiedByAdmin:status==='verified',verificationNotes:p.notes!==undefined?String(p.notes):e.verificationNotes}}); writes.push({name:nameOf('publicEmployers',id),data:{id,name:e.name||'',industry:e.industry||'',headquarters:e.headquarters||'',verified:status==='verified',verificationStatus:status}}); ids.push(id); break;
     }
     case 'UPDATE_INSTITUTION_EMPANELMENT':{
      admin(); const id=String(p.institutionId||''),status=String(p.status); const inst=await must('institutions',id); if(!['pending','empanelled','rejected'].includes(status))throw new Error('Invalid institution empanelment status');
      const tier=['Tier-1 High Assurance','Tier-2 Verified','Tier-3 Provisional'].includes(p.tier)?p.tier:(inst.tier||'Tier-3 Provisional');
-     writes.push({name:nameOf('institutions',id),data:{...inst,empanelmentStatus:status,verifiedByAdmin:status==='empanelled',tier,empanelmentNotes:p.notes!==undefined?String(p.notes):inst.empanelmentNotes}}); ids.push(id); break;
+     writes.push({name:nameOf('institutions',id),data:{...inst,empanelmentStatus:status,verifiedByAdmin:status==='empanelled',tier,empanelmentNotes:p.notes!==undefined?String(p.notes):inst.empanelmentNotes}}); writes.push({name:nameOf('publicInstitutions',id),data:{id,name:inst.name||'',code:inst.code||'',type:inst.type||'',state:inst.state||'',city:inst.city||'',empanelmentStatus:status,accreditation:inst.accreditation||'',specializations:Array.isArray(inst.specializations)?inst.specializations:[]}}); ids.push(id); break;
     }
     case 'UPDATE_STUDENT_INSTITUTION_VERIFICATION':{
      admin(); const id=String(p.studentId||''),status=String(p.status); const s=await must('students',id); if(!['pending','verified','rejected'].includes(status))throw new Error('Invalid student institution verification status');
