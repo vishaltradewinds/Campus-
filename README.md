@@ -10,6 +10,7 @@ NexusTalent is a campus talent exchange platform connecting Employers, Instituti
 The authoritative product baseline is:
 - `docs/NEXUSTALENT_PRODUCT_PRODUCTION_BLUEPRINT.md` — operating model, lifecycle, Career Passport, evidence/verification, matching, consent, commercial model, UX, analytics, AI boundary, and production gates.
 - `docs/NEXUSTALENT_PRODUCTION_RELEASE_GATE.md` — evidence-based release checklist.
+- `docs/CTO_LIVE_DEPLOYMENT_READINESS.md` — current stacked PR topology, CTO execution sequence, implemented controls, and remaining evidence gates.
 
 Product freeze means new changes must be deliberate, versioned, and checked against these documents. Product design completion does not itself constitute legal approval or production deployment.
 
