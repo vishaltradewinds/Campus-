@@ -177,3 +177,14 @@ A green build, successful emulator test, open pull request, or code implementati
 - Exact PR head `48b705827cddb18f34945c36c6975c4d9bb6b40b` passed NexusTalent Production Gate run #1203 (GitHub Actions run `51560897809`). All 17 substantive stages succeeded: typecheck; matching, trusted-backend and commercial regression suites; high/critical dependency audit; Firestore/Auth emulator authorization tests; application build/startup smoke; production-container build and smoke.
 - This confirms repository/CI acceptance for this code snapshot only. It does not verify the live Firebase project's billing linkage, Spark plan, named-database free quota, deployed indexes, production usage, or operational SLA.
 - No Firebase index deployment, application deployment, merge, billing/configuration change or paid service activation was performed. PR #43 remains draft/open; production remains HOLD.
+
+
+## 24 Dec 2026 — Authentication cache hardening (engineering-only; tests deferred)
+
+- Replaced raw Firebase ID-token strings as in-memory cache keys with SHA-256 token digests. The raw bearer token is no longer retained as a cache key.
+- Replaced the previous whole-cache flush at the 5,000-entry threshold with bounded least-recently-used eviction and expiry pruning. Active entries are retained under pressure rather than invalidating every cached session at once.
+- Added an 8 KiB bearer-token input ceiling and an 8-second timeout to the Firebase Identity Toolkit account-lookup request.
+- Cache remains process-local and has a five-minute verification cache lifetime. This is not a distributed session/revocation system; multi-instance rate limiting and centralized identity/session controls remain release gates.
+- Commit: `979d4b8415a004303da7b08f146f4227a5eff655`.
+- Per owner direction, no test, build, emulator, browser, or deployment validation was started in this engineering pass. Exact-head validation is intentionally deferred.
+- No provider settings, billing, secrets, Firebase resources, payment settings, merge, or deployment were changed.
