@@ -289,3 +289,25 @@ A green build, successful emulator test, open pull request, or code implementati
 - Approval remains transactionally revalidated by the trusted backend: requester and approver must differ, target cannot be the approver, request must be pending/unexpired, and the target's role must still equal the role observed at request time.
 - The pending list is capped at 100 and has no pagination yet. It is an operational UI for currently returned requests, not a complete audit/history interface. No request was created or approved during source engineering.
 - No tests, builds, emulator checks, browser checks or live Firebase reads were run. Exact-head qualification remains OPEN. Production remains HOLD.
+
+
+## 24 Dec 2026 — Tenant-boundary and payment-lifecycle source audit (source-only)
+
+### Implemented in this tranche
+- Firestore role helpers now authorize against the current server-managed `users/{uid}.role` record rather than trusting `request.auth.token.role` custom claims. This prevents a stale role claim from continuing to authorize a revoked role. This source change still requires Security Rules emulator qualification.
+- Recruitment campaign creation validates bounded identifiers, title and a bounded/unique institution-target list before server-owned writes.
+- `SEND_CALLS` now caps each batch at 100, validates call and institution identifiers, and rejects duplicate institution targets within one batch; existing employer ownership and current institution empanelment checks remain enforced.
+- Institution call responses now bound offered candidate counts, counter extensions and response-note size before persisting client-supplied response values.
+- Student consent-scope changes now re-read the campaign and require current approved consent, matching employer lineage and current institution targeting.
+
+### Payment lifecycle audit findings / explicit gaps
+- The verified payment path currently covers invoice reservation, Razorpay order creation, signed webhook processing for authorized/captured/failed/order-paid events, and read-only order reconciliation.
+- Webhook processing requires signature verification and checks event/status, order, amount and currency against the invoice before applying an allowed invoice transition. Payment capture/order-paid remains the authoritative paid transition; provider order snapshots alone do not mark invoices paid.
+- Refunds, partial refunds, chargebacks/disputes, settlement/bank reconciliation, fee/tax accounting, payment reversals and a finance-admin exception queue are not implemented in the inspected backend. Do not represent these as supported. No provider write APIs for these actions were added.
+- A distinct event per payment attempt is retained, but the present invoice model is not a complete multi-payment-attempt/refund ledger. Finance operations must remain manual and outside this platform until separately designed and approved.
+
+### Remaining tenant and payment release gates
+- Audit all remaining profile mutation actions, collection read queries and UI direct-Firestore paths against the current role document and tenant ownership; this pass is not a complete whole-repository certification.
+- Review Firestore Rules role lookups, query compatibility and performance under the emulator; stale custom-claim behavior change is not runtime-qualified.
+- Add explicit finance-domain models and dual-control workflows for refunds/disputes/settlements only after requirements, provider capabilities and approval authority are defined.
+- No tests, builds, emulator checks, browser checks, live Firebase calls or Razorpay API calls were run. No credentials or provider settings were changed. Production remains HOLD.
