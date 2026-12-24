@@ -9,7 +9,7 @@ import { quoteHiringCampaign } from "./src/lib/commercial";
 import { razorpayWebhookDigest, verifyRazorpayWebhookSignature } from "./src/lib/paymentSecurity";
 import { z } from "zod";
 import { parseMatchInsightsJson } from "./src/lib/matchInsights";
-import { provisionCandidateProjection, executeRecruitmentTransition, executeTrustedProfileMutation, submitCareerEvidence, createCommercialInvoice, reserveCommercialInvoice, authorizeCommercialCampaign, recordRazorpayWebhook, type RecruitmentTransitionAction, type TrustedProfileMutationAction } from "./server/trustedBackend";
+import { provisionCandidateProjection, executeRecruitmentTransition, executeTrustedProfileMutation, submitCareerEvidence, createCommercialInvoice, reserveCommercialInvoice, authorizeCommercialCampaign, recordRazorpayWebhook, reconcileCommercialOrder, type RecruitmentTransitionAction, type TrustedProfileMutationAction } from "./server/trustedBackend";
 import { applyBaselineSecurityHeaders } from "./server/securityHeaders";
 
 dotenv.config();
@@ -167,6 +167,21 @@ app.post("/api/commercial/razorpay/order", rateLimit, verifyFirebaseIdToken, asy
   return res.status(result.replayed?200:201).json({success:true,invoiceId,orderId:order.id,keyId,amountMinor:quote.totalMinor,currency:'INR',quote});
  }catch(error){const message=String(error); if(message.includes('not authorized')||message.includes('Only an employer'))return res.status(403).json({error:message}); if(message.includes('not found'))return res.status(404).json({error:message}); console.error('Commercial order creation failed',error);return res.status(500).json({error:"Commercial order could not be created"});}
 });
+app.post("/api/commercial/razorpay/reconcile", rateLimit, verifyFirebaseIdToken, async (req, res) => {
+  const parsed=z.object({invoiceId:z.string().regex(/^inv-[a-f0-9]{32}$/),orderId:z.string().regex(/^order_[A-Za-z0-9]+$/)}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"A valid invoiceId and provider orderId are required"});
+  const identity=res.locals.identity as VerifiedIdentity;
+  const keyId=process.env.RAZORPAY_KEY_ID,keySecret=process.env.RAZORPAY_KEY_SECRET;
+  if(!keyId||!keySecret)return res.status(503).json({error:"Payment provider read-only reconciliation is not configured"});
+  try{
+   const providerResponse=await fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(parsed.data.orderId)}`,{method:"GET",headers:{Authorization:`Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`},signal:AbortSignal.timeout(12_000)});
+   if(!providerResponse.ok){console.error("Razorpay order reconciliation lookup failed",{status:providerResponse.status,invoiceId:parsed.data.invoiceId});return res.status(providerResponse.status===404?404:502).json({error:"Provider order could not be verified; reservation remains unchanged"});}
+   const providerOrder=await providerResponse.json() as {id?:string;amount?:number;currency?:string;receipt?:string|null;status?:string;amount_paid?:number;notes?:Record<string,string>};
+   if(providerOrder.id!==parsed.data.orderId||!Number.isSafeInteger(providerOrder.amount)||!providerOrder.currency||!providerOrder.status)return res.status(502).json({error:"Provider returned an incomplete order record"});
+   const result=await reconcileCommercialOrder({actorUid:identity.uid,firebaseIdToken:res.locals.firebaseIdToken as string,invoiceId:parsed.data.invoiceId,providerOrder:{id:providerOrder.id,amount:providerOrder.amount as number,currency:providerOrder.currency,receipt:providerOrder.receipt||"",status:providerOrder.status,amountPaid:Number(providerOrder.amount_paid||0),notes:providerOrder.notes||{}}});
+   return res.status(200).json({success:true,...result});
+  }catch(error){const message=String(error);if(message.includes("not authorized")||message.includes("Only an employer"))return res.status(403).json({error:message});if(message.includes("not found"))return res.status(404).json({error:message});if(message.includes("does not match")||message.includes("already linked")||message.includes("cannot be reconciled"))return res.status(409).json({error:message});console.error("Commercial order reconciliation failed",error);return res.status(500).json({error:"Commercial order reconciliation failed"});}
+ });
 app.post("/api/commercial/razorpay/webhook", async (req, res) => {
  const secret=process.env.RAZORPAY_WEBHOOK_SECRET; if(!secret)return res.status(503).send("Webhook secret not configured");
  const raw=(req as express.Request & {rawBody?:Buffer}).rawBody || (Buffer.isBuffer(req.body)?req.body:Buffer.from(JSON.stringify(req.body||{})));
