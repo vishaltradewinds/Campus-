@@ -90,7 +90,7 @@ app.post("/api/commercial/razorpay/order", rateLimit, verifyFirebaseIdToken, asy
   const authHeader=Buffer.from(`${keyId}:${keySecret}`).toString('base64');
   const providerResponse=await fetch('https://api.razorpay.com/v1/orders',{method:'POST',headers:{Authorization:`Basic ${authHeader}`,'Content-Type':'application/json'},body:JSON.stringify({amount:quote.totalMinor,currency:'INR',receipt,notes:{invoiceId,campaignId:parsed.data.campaignId,ownerUid:identity.uid}})});
   if(!providerResponse.ok){console.error('Razorpay order creation failed',{status:providerResponse.status,invoiceId}); return res.status(502).json({error:"Payment order could not be created; invoice reservation requires reconciliation"});}
-  const order=await providerResponse.json() as {id?:string;amount?:number;currency?:string}; if(!order.id) return res.status(502).json({error:"Payment provider returned no order identifier"});
+  const order=await providerResponse.json() as {id?:string;amount?:number;currency?:string}; if(!order.id||order.amount!==quote.totalMinor||order.currency!=='INR') return res.status(502).json({error:"Payment provider order did not match the reserved invoice; reconciliation is required"});
   const result=await createCommercialInvoice({actorUid:identity.uid,firebaseIdToken:res.locals.firebaseIdToken as string,requestId:parsed.data.requestId,invoiceId,ownerUid:identity.uid,amountMinor:quote.totalMinor,currency:'INR',description:parsed.data.description,providerOrderId:order.id,campaignId:parsed.data.campaignId});
   return res.status(result.replayed?200:201).json({success:true,invoiceId,orderId:order.id,keyId,amountMinor:quote.totalMinor,currency:'INR',quote});
  }catch(error){const message=String(error); if(message.includes('not authorized')||message.includes('Only an employer'))return res.status(403).json({error:message}); if(message.includes('not found'))return res.status(404).json({error:message}); console.error('Commercial order creation failed',error);return res.status(500).json({error:"Commercial order could not be created"});}
@@ -100,9 +100,11 @@ app.post("/api/commercial/razorpay/webhook", async (req, res) => {
  const raw=(req as express.Request & {rawBody?:Buffer}).rawBody || (Buffer.isBuffer(req.body)?req.body:Buffer.from(JSON.stringify(req.body||{})));
  const signature=req.header("x-razorpay-signature")||''; if(!verifyRazorpayWebhookSignature(raw,signature,secret))return res.status(401).send("Invalid signature");
  try{
-  const body=JSON.parse(raw.toString('utf8')) as any; const eventId=req.header("x-razorpay-event-id")||razorpayWebhookDigest(raw,secret);
+  const body=JSON.parse(raw.toString('utf8')) as any; const eventType=String(body?.event||'unknown');
+  if(!['payment.authorized','payment.captured','payment.failed','order.paid'].includes(eventType))return res.status(200).json({received:true,ignored:true});
+  const eventId=req.header("x-razorpay-event-id")||razorpayWebhookDigest(raw,secret);
   const payment=body?.payload?.payment?.entity; const order=body?.payload?.order?.entity;
-  await recordRazorpayWebhook({eventId,eventType:String(body?.event||'unknown'),orderId:order?.id||payment?.order_id,paymentId:payment?.id,status:payment?.status||body?.event||'received',amountMinor:Number(payment?.amount||order?.amount||0),currency:payment?.currency||order?.currency||'INR',invoiceId:order?.notes?.invoiceId||payment?.notes?.invoiceId});
+  await recordRazorpayWebhook({eventId,eventType,orderId:order?.id||payment?.order_id,paymentId:payment?.id,status:payment?.status||eventType,amountMinor:Number(payment?.amount??order?.amount),currency:payment?.currency||order?.currency||'',invoiceId:order?.notes?.invoiceId||payment?.notes?.invoiceId});
   return res.status(200).json({received:true});
  }catch(error){console.error('Razorpay webhook processing failed',error);return res.status(500).json({error:"Webhook processing failed"});}
 });
