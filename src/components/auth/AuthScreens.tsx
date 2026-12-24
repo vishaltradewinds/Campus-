@@ -114,7 +114,6 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({ initialIsLogin = true,
         headquarters: companyHq || 'India',
         verified: false,
         verificationStatus: 'pending',
-        tier: undefined,
         contactEmail: userEmail,
         businessRegNumber: cinOrGstin || '',
         gstinOrCin: cinOrGstin || '',
@@ -132,7 +131,6 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({ initialIsLogin = true,
         state: collegeState,
         city: collegeCity,
         empanelmentStatus: 'pending_empanelment',
-        tier: undefined,
         accreditation: naacRating,
         placementOfficerName: tpoName || 'Head of Placements',
         placementOfficerEmail: userEmail,
@@ -168,15 +166,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({ initialIsLogin = true,
         .split(',')
         .map(s => s.trim())
         .filter(Boolean)
-        .map((skillName, idx) => ({
-          name: skillName,
-          category: 'technical' as const,
-          score: 0,
-          percentile: 0,
-          badge: 'Unverified' as const,
-          verifiedAt: '',
-          verifiedBy: 'Self-Declared'
-        }));
+        .slice(0, 100);
 
       await setDoc(doc(db, 'students', uid), {
         id: uid,
@@ -200,7 +190,8 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({ initialIsLogin = true,
         platformVerificationStatus: 'pending',
         placementStatus: 'in_process',
         availability: 'actively_seeking',
-        skills: parsedSkills,
+        skills: [],
+        selfDeclaredSkills: parsedSkills,
         projects: portfolioUrl ? [
           {
             id: `proj-${Date.now()}`,
