@@ -279,3 +279,13 @@ A green build, successful emulator test, open pull request, or code implementati
 - These checks reduce reliance on client-supplied workflow state. They do not replace end-to-end tests or a full audit of every Firestore collection and read path.
 
 - Employer calls now require the recipient institution to be currently empanelled. Student consent rechecks campaign-employer, targeted-institution and student-institution lineage against the persisted opportunity.
+
+
+## 24 Dec 2026 — Dual-control administrator workflow usability (source-only)
+
+- Added an authenticated `GET /api/admin/super-admin-role-changes` endpoint. It rechecks the caller's current Firestore user role server-side and returns at most 100 pending role-change requests; it does not expose the collection to direct client reads.
+- Added a bounded pending-request view to the Super Admin portal with explicit refresh, expiry display, requester/target/role details and second-administrator approval action.
+- The user-role screen now submits promotion to `super_admin` and any change to an existing `super_admin` through the dual-control request workflow. Ordinary non-super-admin role provisioning continues through the existing restricted single-actor path.
+- Approval remains transactionally revalidated by the trusted backend: requester and approver must differ, target cannot be the approver, request must be pending/unexpired, and the target's role must still equal the role observed at request time.
+- The pending list is capped at 100 and has no pagination yet. It is an operational UI for currently returned requests, not a complete audit/history interface. No request was created or approved during source engineering.
+- No tests, builds, emulator checks, browser checks or live Firebase reads were run. Exact-head qualification remains OPEN. Production remains HOLD.
