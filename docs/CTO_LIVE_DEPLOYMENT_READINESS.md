@@ -267,3 +267,13 @@ A green build, successful emulator test, open pull request, or code implementati
 - The legacy single-actor `PROVISION_USER_ROLE` action remains fail-closed for super-admin creation/modification and self-role changes. The new workflow is the only path for those role changes.
 - This implementation does not yet provide a dedicated admin UI or a pending-request listing endpoint. Authorized super-admins need a secure operational view of pending request IDs before this can be used ergonomically; this is a release gate. The backend actions are not evidence of production readiness.
 - Tests/builds/emulator/browser checks remain deferred. Exact-head validation remains OPEN.
+
+
+## 24 Dec 2026 — Recruitment placement and institution authority checks (source-only)
+
+- Employer-call responses now revalidate campaign employer ownership and institution targeting, rather than relying only on the call document's institution ID.
+- Student activation now requires the institution to be currently empanelled, in addition to the existing call acceptance/counter and student-institution ownership checks.
+- Candidate-stage transitions revalidate campaign ownership/targeting and verify the student's current institution association.
+- Offer acceptance now requires the linked offer record to exist, match the opportunity/student/employer, and still be in `issued` state. The offer is atomically marked accepted with the student's acceptance.
+- Joining now requires the linked offer to be accepted; the offer is marked joined. Placement salary and success-fee compensation are derived from the accepted offer terms rather than the opportunity's indicative salary field.
+- These checks reduce reliance on client-supplied workflow state. They do not replace end-to-end tests or a full audit of every Firestore collection and read path.
