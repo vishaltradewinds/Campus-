@@ -35,10 +35,11 @@ export function CareerEvidenceReviewPanel() {
         const firstPageIds = new Set(snap.docs.map(d => d.id));
         return [...page, ...previous.filter(item => ['submitted', 'under_review'].includes(item.status) && !firstPageIds.has(item.id))];
       });
-      if (!loadedMoreRef.current) {
-        cursorRef.current = snap.docs.at(-1) ?? null;
-        setHasMore(snap.size === PAGE_SIZE);
-      }
+      // Keep the live first-page cursor current even after older pages have been loaded.
+      // Otherwise inserts/removals in the realtime first page can leave a stale cursor
+      // and cause the next page request to skip a record at the page boundary.
+      cursorRef.current = snap.docs.at(-1) ?? null;
+      if (!loadedMoreRef.current) setHasMore(snap.size === PAGE_SIZE);
     }, () => setMessage('Evidence review queue could not be loaded.'));
   }, []);
 
