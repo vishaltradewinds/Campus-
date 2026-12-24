@@ -220,7 +220,7 @@ export async function reserveCommercialInvoice(input:{actorUid:string;requestId:
    if(input.campaignId){const campaign=await readTx(nameOf('campaigns',input.campaignId),t);if(!campaign)throw new Error('Campaign was not found');if(campaign.employerId!==input.actorUid)throw new Error('Employer is not authorized for this campaign');}
    const existing=await readTx(nameOf('invoices',input.invoiceId),t);
    if(existing){
-    if(existing.ownerUid!==input.ownerUid||existing.requestId!==input.requestId||existing.amountMinor!==input.amountMinor||existing.currency!==input.currency||existing.campaignId!==(input.campaignId||''))throw new Error('Commercial idempotency key conflicts with an existing invoice');
+    if(existing.ownerUid!==input.ownerUid||existing.requestId!==input.requestId||existing.amountMinor!==input.amountMinor||existing.currency!==input.currency||existing.description!==input.description||existing.campaignId!==(input.campaignId||''))throw new Error('Commercial idempotency key conflicts with an existing invoice');
     await rollback(t);
     return {invoiceId:input.invoiceId,replayed:true,status:String(existing.status||'unknown'),providerOrderId:existing.providerOrderId||undefined};
    }
@@ -238,7 +238,7 @@ export async function createCommercialInvoice(input:{actorUid:string;requestId:s
    const actor=await readTx(nameOf('users',input.actorUid),t); if(!actor||actor.role!=='employer')throw new Error('Commercial invoicing is not authorized');
    const existing=await readTx(nameOf('invoices',input.invoiceId),t);
    if(!existing)throw new Error('Commercial invoice reservation was not found');
-   if(existing.ownerUid!==input.ownerUid||existing.requestId!==input.requestId||existing.amountMinor!==input.amountMinor||existing.currency!==input.currency||existing.campaignId!==(input.campaignId||''))throw new Error('Commercial invoice reservation does not match the order');
+   if(existing.ownerUid!==input.ownerUid||existing.requestId!==input.requestId||existing.amountMinor!==input.amountMinor||existing.currency!==input.currency||existing.description!==input.description||existing.campaignId!==(input.campaignId||''))throw new Error('Commercial invoice reservation does not match the order');
    if(existing.providerOrderId){
     if(existing.providerOrderId!==input.providerOrderId)throw new Error('Commercial invoice is already bound to another provider order');
     await rollback(t);return {invoiceId:input.invoiceId,replayed:true};
@@ -277,9 +277,11 @@ export async function recordRazorpayWebhook(input:{eventId:string;eventType:stri
   const currentStatus=String(invoice.status||'issued');
   const canAdvance=nextStatus==='paid'
     ? currentStatus!=='refunded'
-    : nextStatus==='authorized'||nextStatus==='payment_failed'
-      ? currentStatus==='issued'||currentStatus==='authorized'
-      : false;
+    : nextStatus==='authorized'
+      ? currentStatus==='issued'||currentStatus==='payment_failed'
+      : nextStatus==='payment_failed'
+        ? currentStatus==='issued'
+        : false;
   if(nextStatus&&canAdvance){
     writes.push({name:nameOf('invoices',invoice.id),data:{...invoice,status:nextStatus,lastPaymentId:input.paymentId||invoice.lastPaymentId,lastProviderEventId:input.eventId,updatedAt:now}});
     if(invoice.campaignId) {
