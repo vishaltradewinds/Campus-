@@ -188,7 +188,7 @@ test('Career Passport evidence pagination is stable, duplicate-free, and exhaust
   assert.equal(exhausted.size, 0);
   assert.equal(new Set(ids).size, 123);
   assert.equal(ids.length, 123);
-  assert.deepEqual(ids, [...ids].sort((left, right) => right.localeCompare(left)).sort((left, right) => {
+  assert.deepEqual(ids, [...ids].sort((left, right) => {
     const a = rows[`careerEvidence/${left}`].submittedAt as string;
     const b = rows[`careerEvidence/${right}`].submittedAt as string;
     return b.localeCompare(a) || right.localeCompare(left);
