@@ -14,3 +14,13 @@ export function resolveAiMode(env: CostControlEnvironment): AiMode {
 export function isPaymentProcessingEnabled(env: CostControlEnvironment): boolean {
   return env.PAYMENTS_ENABLED === "true";
 }
+
+/** Prevent an "ollama" setting from silently calling a remote/hosted endpoint. */
+export function isLocalOllamaEndpoint(endpoint: string): boolean {
+  try {
+    const url = new URL(endpoint);
+    return url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]", "::1"].includes(url.hostname);
+  } catch {
+    return false;
+  }
+}
