@@ -67,7 +67,7 @@ service cloud.firestore {
       // No placement-officer contact details or private institution operations are exposed here.
       allow read: if isSuperAdmin() || (isAuthenticated() && resource.data.empanelmentStatus == 'empanelled') || (isOwner(institutionId) && hasRole('institution'));
       allow create: if isOwner(institutionId) && hasRole('institution')
-        && request.resource.data.keys().hasOnly(['id', 'name', 'code', 'type', 'state', 'city', 'empanelmentStatus', 'accreditation', 'specializations'])
+        && request.resource.data.keys().hasOnly(['id', 'name', 'code', 'type', 'state', 'city', 'empanelmentStatus'])
         && request.resource.data.id == institutionId
         && request.resource.data.empanelmentStatus == 'pending_empanelment';
       allow update, delete: if false;
