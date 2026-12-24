@@ -1,0 +1,79 @@
+# NexusTalent CTO Live-Deployment Readiness Plan
+
+**Evidence date:** 2026-12-24  
+**Repository:** `vishaltradewinds/Campus-`  
+**Disposition:** ENGINEERING IN PROGRESS — PRODUCTION HOLD
+
+## 1. Release candidate topology
+
+| Change | Branch / PR | State | Purpose |
+|---|---|---|---|
+| Rollback PR #40 | `revert/pr-39-release-hold` | Open / draft / unmerged | Restore pre-PR-39 tree; base is `main` |
+| Dependency PR #41 | `security/dependency-remediation` | Open / draft / unmerged | Patched dependency lockfile and Java 25 CI correction; base is PR #40 branch |
+| CTO PR #43 | `cto/payment-integrity-release-readiness` | Open / draft / unmerged | Payment idempotency, webhook validation and server Firestore identity; base is PR #41 branch |
+
+These are stacked candidate changes. Do not merge PR #41 or #43 independently of their base. PR #40's rollback diff still requires independent review. No production deployment, live database mutation, credential change or hosting configuration change is authorized by this engineering work.
+
+## 2. Implemented in the CTO candidate; CI still required
+
+### Payment order idempotency
+- Invoice ID is deterministic for the authenticated employer UID + request ID.
+- A server-side invoice reservation is committed before calling the payment provider.
+- A completed replay returns the existing provider order instead of creating another.
+- A request with an existing unresolved reservation is blocked with HTTP 409 rather than blindly creating another order.
+- Finalization binds one provider order to the reservation and verifies owner, request, campaign, amount and currency.
+
+**Operational limitation:** a reservation may remain in `creating_order` if the provider outcome is ambiguous or the application loses the provider response. Reconcile the deterministic Razorpay receipt against the provider dashboard/API before any manual repair or retry. Do not delete or reset the reservation without provider-side evidence.
+
+### Webhook integrity
+- Resolve the invoice from provider order ID when webhook notes omit invoice ID.
+- Require exact provider order, amount and currency match before changing invoice status.
+- Record immutable webhook events.
+- Prevent a late authorization/failure event from downgrading an already-paid invoice.
+
+**Not yet implemented:** refund lifecycle, partial refunds, chargeback/dispute handling, settlement reconciliation and automated stuck-reservation recovery. These remain release blockers for commercial live use.
+
+### Firestore server identity
+- Trusted Firestore writes now obtain Google Cloud access tokens through `google-auth-library` / Application Default Credentials.
+- Optional `GOOGLE_SERVICE_ACCOUNT_JSON` is for a dedicated least-privilege service account where the host has no native workload identity.
+- End-user Firebase ID tokens remain actor-authentication evidence and are not used as the server's Firestore privilege.
+- The emulator/mock regression suite asserts that server access credentials, not the user's Firebase ID token, authorize trusted writes.
+
+**Not yet verified:** actual production service-account binding, least-privilege IAM roles, secret provisioning, access-token refresh and a real Firestore integration test on a non-production project.
+
+## 3. Mandatory release gates
+
+| Gate | State | Evidence still required |
+|---|---|---|
+| PR #40 rollback review | OPEN | Full diff review; verify no later legitimate change is lost |
+| PR #41 dependencies | CI qualification reported PASS on run #868 | Verify final stacked candidate after PR #43 |
+| PR #43 payment/auth tests | PENDING | Production Gate on exact final head; fix every failure |
+| Firestore authorization | PARTIAL | Real non-production integration with service identity + Emulator allow/deny matrix |
+| Production IAM | NOT VERIFIED | Dedicated service identity, minimum roles, project/database scoping, rotation |
+| Payment operations | NOT READY | Merchant activation, provider order reconciliation, refunds, settlement, GST/invoice policy |
+| Rate limiting | NOT READY | Distributed limiter or approved edge/WAF policy; current in-process buckets are not multi-instance protection |
+| API/browser security | PARTIAL | CSP origin inventory, CORS policy, proxy trust, abuse tests, secret scanning |
+| Privacy and employment safeguards | NOT APPROVED | Privacy notice, retention/deletion, terms, jurisdictional employment/anti-discrimination review |
+| Reliability | NOT VERIFIED | Load/capacity, backup/restore, dependency failure, disaster recovery and rollback drills |
+| Live controlled pilot | NOT STARTED | Approved synthetic employer/institution/student accounts; full recruitment lifecycle; consent revocation and audit reconstruction |
+| Hosting and release mapping | NOT VERIFIED | Approved host, exact project/service, domain/TLS, deployment SHA mapping, environment separation |
+| Operations | NOT READY | Monitoring/alerts, SLOs, on-call/support owner, incident response, credential rotation and release runbooks |
+| Independent review | OUTSTANDING | Independent security review and explicit owner release approval |
+
+## 4. CTO execution sequence
+
+1. Complete PR #43 code review and exact-head CI; fix all compile, unit, emulator, build and container failures.
+2. Add non-production Firestore integration qualification using a dedicated least-privilege service identity; verify that end-user tokens cannot write server-owned collections.
+3. Complete payment lifecycle: provider response validation, webhook event coverage, refunds/partial refunds, settlement reconciliation, stuck-order reconciliation and audit reconstruction.
+4. Replace in-memory-only request throttles with an approved distributed control or verified edge policy; test proxy/IP handling and memory bounds.
+5. Complete application security review: tenant isolation, all role transitions, consent scope/revocation, candidate projection freshness, admin dual control, secret scanning, CSP/CORS and dependency inventory.
+6. Complete privacy, legal, tax and commercial approvals before real candidate or payment data is processed.
+7. Complete hosting configuration, secrets, backups, monitoring, incident response, rollback and load/capacity qualification.
+8. Run a synthetic controlled pilot on the exact release candidate and capture attributable evidence.
+9. Obtain independent review and explicit release approval. Only then may a separate deployment authorization be considered.
+
+## 5. Release rule
+
+A green build, successful emulator test, open pull request, or code implementation is not proof of production readiness. Mark a gate PASS only when evidence is tied to the exact release SHA and environment. Do not use real candidate PII or live payment credentials during qualification.
+
+**Current decision: DO NOT DEPLOY. Production remains HOLD.**
