@@ -37,14 +37,17 @@ test('employer global discovery query is restricted to verified employers', asyn
   const employer = await roleContext('employer-1', 'employer');
   await seed({
     'employers/employer-1': { id: 'employer-1', name: 'Owner Employer', verificationStatus: 'pending' },
-    'employers/verified-employer': { id: 'verified-employer', name: 'Verified Employer', verificationStatus: 'verified' },
+    'employers/verified-employer': { id: 'verified-employer', name: 'Private Verified Employer', verificationStatus: 'verified', contactEmail: 'private@example.test', gstinOrCin: 'PRIVATE' },
+    'publicEmployers/verified-employer': { id: 'verified-employer', name: 'Verified Employer', verificationStatus: 'verified', verified: true },
   });
 
   const db = employer.firestore();
-  const verified = await assertSucceeds(getDocs(query(collection(db, 'employers'), where('verificationStatus', '==', 'verified'))));
+  const verified = await assertSucceeds(getDocs(query(collection(db, 'publicEmployers'), where('verificationStatus', '==', 'verified'))));
   assert.equal(verified.size, 1);
   assert.equal(verified.docs[0].id, 'verified-employer');
-  await assertFails(getDocs(query(collection(db, 'employers'))));
+  await assertFails(getDocs(query(collection(db, 'publicEmployers'))));
+  await assertFails(getDoc(doc(db, 'employers', 'verified-employer')));
+  await assertSucceeds(getDoc(doc(db, 'employers', 'employer-1')));
 });
 
 test('student cannot alter platform verification fields', async () => {
@@ -325,4 +328,22 @@ test('campaigns containing embedded candidate records are hidden from tenant cli
   await assertFails(getDoc(doc(employer.firestore(), 'campaigns', 'legacy-private-campaign')));
   await assertFails(getDoc(doc(institution.firestore(), 'campaigns', 'legacy-private-campaign')));
   await assertSucceeds(getDoc(doc(employer.firestore(), 'campaigns', 'clean-campaign')));
+});
+
+
+test('institution discovery exposes only curated public records', async () => {
+  const institution = await roleContext('institution-discovery', 'institution');
+  await seed({
+    'institutions/institution-private': {
+      id: 'institution-private', name: 'Private Institution', empanelmentStatus: 'empanelled',
+      placementOfficerEmail: 'private@example.test', placementOfficerPhone: '+910000000000',
+    },
+    'publicInstitutions/institution-public': {
+      id: 'institution-public', name: 'Public Institution', empanelmentStatus: 'empanelled', code: 'AISHE-1',
+    },
+  });
+  const db = institution.firestore();
+  const visible = await assertSucceeds(getDocs(query(collection(db, 'publicInstitutions'), where('empanelmentStatus', '==', 'empanelled'))));
+  assert.equal(visible.size, 1);
+  await assertFails(getDoc(doc(db, 'institutions', 'institution-private')));
 });
