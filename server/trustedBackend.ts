@@ -21,7 +21,7 @@ const googleAuth = new GoogleAuth({
  ...(process.env.GOOGLE_SERVICE_ACCOUNT_JSON ? {credentials:JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON)} : {}),
 });
 async function token(){
- if(process.env.GOOGLE_OAUTH_ACCESS_TOKEN)return process.env.GOOGLE_OAUTH_ACCESS_TOKEN;
+ if(process.env.NODE_ENV==='test'&&process.env.GOOGLE_OAUTH_ACCESS_TOKEN)return process.env.GOOGLE_OAUTH_ACCESS_TOKEN;
  const client=await googleAuth.getClient();
  const result=await client.getAccessToken();
  const accessToken=typeof result==='string'?result:result?.token;
