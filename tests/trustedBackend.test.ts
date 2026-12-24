@@ -160,11 +160,9 @@ test('canonical recruitment transition matrix accepts every permitted edge', asy
       [`users/${actorUid}`]: { role: actorUid.startsWith('stu-') ? 'student' : 'employer' },
       'opportunities/opp-matrix': {
         id: 'opp-matrix', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1',
-        campaignId: 'camp-1', stage: from,
+        campaignId: 'camp-1', stage: from, consentGranted: from !== 'invited',
       },
       'campaigns/camp-1': { id: 'camp-1', funnel: {} },
-      ...(from === 'invited' && payload.nextStage === 'declined' ? {} : { }),
-      'opportunities/opp-matrix': { consentGranted: from !== 'invited' || payload.nextStage === 'declined' ? false : true },
       ...(payload.nextStage === 'joined' ? { 'students/stu-1': { placementStatus: 'in_process' } } : {}),
     });
     await assert.doesNotReject(() => backend.executeRecruitmentTransition({
