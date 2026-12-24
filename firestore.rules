@@ -115,7 +115,7 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /campaigns/{campaignId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (hasRole('institution') && resource.data.targetedInstitutionIds.hasAny([request.auth.uid]));
+      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid && !('candidateOpportunities' in resource.data)) || (hasRole('institution') && resource.data.targetedInstitutionIds.hasAny([request.auth.uid]) && !('candidateOpportunities' in resource.data));
       allow create, update, delete: if false;
     }
     match /calls/{callId} {
@@ -123,7 +123,7 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /opportunities/{opportunityId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (hasRole('student') && resource.data.studentId == request.auth.uid) || (hasRole('institution') && resource.data.institutionId == request.auth.uid);
+      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid && resource.data.consentGranted == true) || (hasRole('student') && resource.data.studentId == request.auth.uid) || (hasRole('institution') && resource.data.institutionId == request.auth.uid);
       allow create, update, delete: if false;
     }
     // Billing records are server-owned; browser clients are read-only and tenant-scoped.
