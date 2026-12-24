@@ -81,6 +81,9 @@ export function CareerEvidenceReviewPanel() {
     setBusy(item.id); setMessage('');
     try {
       await executeTrustedProfileMutation('REVIEW_CAREER_EVIDENCE', { evidenceId: item.id, status, rejectionReason });
+      setItems(previous => status === 'verified' || status === 'rejected'
+        ? previous.filter(candidate => candidate.id !== item.id)
+        : previous.map(candidate => candidate.id === item.id ? { ...candidate, status } : candidate));
       setMessage(`Evidence ${item.id} moved to ${status.replace('_', ' ')}.`);
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Review failed'); }
     finally { setBusy(null); }
