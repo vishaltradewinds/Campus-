@@ -19,8 +19,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
       // Role changes are server-only and use the audited dual-control workflow.
-      allow update: if (isOwner(userId) || isSuperAdmin())
-        && !changedKeys().hasAny(['role', 'verified', 'admin', 'superAdmin', 'roleChangedBy', 'roleChangeRequestId']);
+      allow update: if isOwner(userId) && changedKeys().hasOnly(['name', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -34,8 +33,7 @@ service cloud.firestore {
         && request.resource.data.openRequirementsCount == 0
         && request.resource.data.totalHiresCount == 0
         && request.resource.data.reputationScore == 0;
-      allow update: if isOwner(employerId) && hasRole('employer')
-        && changedKeys().hasOnly(['name', 'industry', 'headquarters', 'contactEmail', 'businessRegNumber', 'gstinOrCin', 'websiteUrl']);
+      allow update: if false; // Private employer profile edits must use an audited server workflow.
       allow delete: if false;
     }
 
@@ -50,8 +48,7 @@ service cloud.firestore {
         && request.resource.data.historicalOfferRatePercent == 0
         && request.resource.data.historicalJoiningRatePercent == 0
         && request.resource.data.overallRating == 0;
-      allow update: if isOwner(institutionId) && hasRole('institution')
-        && changedKeys().hasOnly(['name', 'code', 'type', 'state', 'city', 'accreditation', 'placementOfficerName', 'placementOfficerEmail', 'placementOfficerPhone']);
+      allow update: if false; // Private institution profile edits must use an audited server workflow.
       allow delete: if false;
     }
 
