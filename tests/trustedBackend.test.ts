@@ -414,3 +414,46 @@ test('candidate projection exposes only current verified evidence and excludes e
   const verifiedSkills = fields.verifiedSkills.arrayValue.values.map((v: any) => v.mapValue.fields.evidenceId.stringValue);
   assert.deepEqual(verifiedSkills, ['ev-current']);
 });
+
+
+test('Razorpay webhook rejects a provider order that does not belong to the invoice', async () => {
+  const calls = installMock({
+    'invoices/inv-1': { id: 'inv-1', ownerUid: 'emp-1', providerOrderId: 'order-1', amountMinor: 450000, currency: 'INR', status: 'issued' },
+  });
+  await assert.rejects(() => backend.recordRazorpayWebhook({
+    eventId: 'razorpay-event-order-mismatch', eventType: 'payment.captured', orderId: 'order-attacker',
+    paymentId: 'pay-1', invoiceId: 'inv-1', status: 'captured', amountMinor: 450000, currency: 'INR',
+  }), /does not match the invoice/);
+  assert.equal(calls.filter(call => call.url.includes(':commit')).length, 0);
+});
+
+test('Razorpay webhook rejects amount and currency mismatches before recording payment', async () => {
+  const calls = installMock({
+    'invoices/inv-2': { id: 'inv-2', ownerUid: 'emp-1', providerOrderId: 'order-2', amountMinor: 450000, currency: 'INR', status: 'issued' },
+  });
+  await assert.rejects(() => backend.recordRazorpayWebhook({
+    eventId: 'razorpay-event-amount-mismatch', eventType: 'payment.captured', orderId: 'order-2',
+    paymentId: 'pay-2', invoiceId: 'inv-2', status: 'captured', amountMinor: 1, currency: 'INR',
+  }), /amount does not match/);
+  await assert.rejects(() => backend.recordRazorpayWebhook({
+    eventId: 'razorpay-event-currency-mismatch', eventType: 'payment.captured', orderId: 'order-2',
+    paymentId: 'pay-2', invoiceId: 'inv-2', status: 'captured', amountMinor: 450000, currency: 'USD',
+  }), /currency does not match/);
+  assert.equal(calls.filter(call => call.url.includes(':commit')).length, 0);
+});
+
+test('late payment failure cannot downgrade an already-paid invoice', async () => {
+  const calls = installMock({
+    'invoices/inv-3': { id: 'inv-3', ownerUid: 'emp-1', providerOrderId: 'order-3', amountMinor: 450000, currency: 'INR', status: 'paid' },
+  });
+  const result = await backend.recordRazorpayWebhook({
+    eventId: 'razorpay-event-late-failure', eventType: 'payment.failed', orderId: 'order-3',
+    paymentId: 'pay-3', invoiceId: 'inv-3', status: 'failed', amountMinor: 450000, currency: 'INR',
+  });
+  assert.equal(result.statusApplied, false);
+  const commit = calls.find(call => call.url.includes(':commit'));
+  assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  assert.equal(writes.some((write: any) => write.update?.name?.endsWith('/invoices/inv-3')), false);
+  assert.equal(writes.some((write: any) => write.update?.name?.includes('/billingEvents/')), true);
+});
