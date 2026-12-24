@@ -235,3 +235,14 @@ A green build, successful emulator test, open pull request, or code implementati
 
 
 - Operator recovery steps and stop conditions are documented in `docs/RAZORPAY_RECONCILIATION_RUNBOOK.md`.
+
+
+## 24 Dec 2026 — Administrator privilege and rate-limit hardening (source-only)
+
+- `PROVISION_USER_ROLE` no longer permits single-actor creation of `super_admin` accounts, modification of existing super-admin roles, or self-role changes. These operations require a separate dual-control workflow, which is not yet implemented. This is a deliberate fail-closed restriction, not a claim that dual control is complete.
+- The process-local rate limiter no longer evicts unexpired counters to make room for new keys. It prunes expired entries and rejects new keys with HTTP 429 while the bounded 10,000-entry table remains full.
+- Rate-limit keys now use a bounded route template (where Express exposes it) and SHA-256 digest rather than unbounded request paths. The AI limiter uses the same normalized keying.
+- `TRUST_PROXY_HOPS` now defaults to `0`; a nonzero value must be explicitly set after the real ingress topology is verified. Incorrect proxy trust can undermine IP-based throttling.
+- Production startup now requires an explicit `RATE_LIMIT_EXPECTED_INSTANCES` setting and refuses values other than `1`. This prevents knowingly deploying the process-local limiter as a multi-instance control. It does not discover or enforce host autoscaling at runtime; the actual host must be configured to one instance. If that cannot be guaranteed, deployment remains blocked until a shared limiter is separately approved and implemented.
+- No Redis, database, paid service, new provider, or billing change was introduced. The process-local limiter remains unsuitable for horizontal scaling; official express-rate-limit documentation confirms its memory store does not synchronize counters across servers (<https://github.com/express-rate-limit/express-rate-limit/blob/main/docs/reference/stores.mdx>).
+- Tests/builds/emulator/browser checks remain deferred by owner instruction. These edits have no exact-head validation claim.
