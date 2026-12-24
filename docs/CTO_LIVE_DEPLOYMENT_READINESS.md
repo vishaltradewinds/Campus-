@@ -99,3 +99,16 @@ These are stacked candidate changes. Do not merge PR #41 or #43 independently of
 A green build, successful emulator test, open pull request, or code implementation is not proof of production readiness. Mark a gate PASS only when evidence is tied to the exact release SHA and environment. Do not use real candidate PII or live payment credentials during qualification.
 
 **Current decision: DO NOT DEPLOY. Production remains HOLD.**
+
+
+## 7. No-surprise-billing / cost-control gate
+
+- Added `docs/COST_CONTROL_AND_BILLING_POLICY.md` on this branch.
+- Default approved infrastructure spend is ₹0/month. Paid plan changes, billing-account linkage, usage-based services, paid add-ons, SMS, hosted AI, autoscaling and new resources require separate explicit approval.
+- Read-only Render account inspection found two NexusTalent services on Free compute, both attached to the same repository, with auto-deploy disabled. No Render Postgres instances were returned. Do not delete or suspend either service without a separate approved change.
+- Read-only Vercel team inspection returned a Hobby team whose linked project list does not include the Campus-/NexusTalent repository. No NexusTalent Vercel project was verified through that team.
+- The repository uses Firebase Auth and Firestore. The configured Firebase project is `quadratic-button-s8gvj` and the client config names a non-default Firestore database. Firebase plan, billing-account linkage, eligible free database, usage, payment methods and invoices remain unverified.
+- Firebase Spark is the strict no-bill target: do not attach Cloud Billing or switch to Blaze. Confirm the named Firestore database is the single free-eligible database. If quotas are exhausted, accept product suspension rather than silently upgrading.
+- Render workspace usage/payment-method/spend-limit state and Firebase billing state must be verified directly by the owner. The connected interfaces used for this audit did not expose invoice/billing details or secret values.
+- The cost-control document is policy and audit evidence, not proof that the providers are currently configured at ₹0. **Cost/billing verification remains OPEN.**
+- No service, billing plan, credential, payment method, project, database, or deployment was changed by this audit.
