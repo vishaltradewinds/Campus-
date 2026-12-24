@@ -87,14 +87,14 @@ export const TalentNetworkProvider: React.FC<{ children: React.ReactNode }> = ({
         unsubCampaigns = onSnapshot(query(collection(db, 'campaigns'), where('targetedInstitutionIds', 'array-contains', user.uid), limit(200)), snapshot => setCampaigns(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as RecruitmentCampaign))), err => handleFirestoreError(err, OperationType.LIST, 'campaigns'));
         unsubCalls = onSnapshot(query(collection(db, 'calls'), where('institutionId', '==', user.uid), limit(200)), snapshot => setCallsForTalent(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as CallForTalent))), err => handleFirestoreError(err, OperationType.LIST, 'calls'));
       } else if (userData.role === 'student') {
-        unsubStudents = onSnapshot(query(collection(db, 'students'), where(documentId(), '==', user.uid)), snapshot => setStudents(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as StudentCareerPassport))), err => handleFirestoreError(err, OperationType.LIST, 'students'));
+        unsubStudents = onSnapshot(query(collection(db, 'students'), where(documentId(), '==', user.uid), limit(1)), snapshot => setStudents(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as StudentCareerPassport))), err => handleFirestoreError(err, OperationType.LIST, 'students'));
       }
       let oppsQuery; if (isSuperAdmin) oppsQuery = query(collection(db, 'opportunities'), limit(200)); else if (userData.role === 'employer') oppsQuery = query(collection(db, 'opportunities'), where('employerId', '==', user.uid), limit(200)); else if (userData.role === 'institution') oppsQuery = query(collection(db, 'opportunities'), where('institutionId', '==', user.uid), limit(200)); else if (userData.role === 'student') oppsQuery = query(collection(db, 'opportunities'), where('studentId', '==', user.uid), limit(200));
       if (oppsQuery) unsubOpportunities = onSnapshot(oppsQuery, snapshot => setStudentOpportunities(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as StudentConsentOpportunity))), err => handleFirestoreError(err, OperationType.LIST, 'opportunities'));
       if (isSuperAdmin) unsubUsers = onSnapshot(query(collection(db, 'users'), limit(500)), snapshot => setRegisteredUsers(snapshot.docs.map(d => ({ uid: d.id, ...d.data() } as any))), err => handleFirestoreError(err, OperationType.LIST, 'users'));
     } catch (e) { console.warn('Firestore listener initialization notice:', e); }
     return () => { [unsubEmployers, unsubEmployerOwner, unsubInstitutions, unsubInstitutionOwner, unsubStudents, unsubRequirements, unsubCampaigns, unsubCalls, unsubOpportunities, unsubUsers].forEach(unsub => unsub?.()); };
-  }, [user, userData, isSuperAdmin]);
+  }, [user?.uid, userData?.role, isSuperAdmin]);
 
   const activeUid = user?.uid || userData?.uid;
   const defaultEmployer: Employer = { id: activeUid || 'emp-user', name: userData?.role === 'employer' ? userData.name : 'Employer Organization', logo: '🏢', industry: 'Technology & Corporate Solutions', headquarters: 'India', openRequirementsCount: requirements.filter(r => r.employerId === (activeUid || 'emp-user')).length, totalHiresCount: 0, reputationScore: 0, verified: false, verificationStatus: 'pending', verificationDate: '', businessRegNumber: '', contactEmail: userData?.email || '' };
