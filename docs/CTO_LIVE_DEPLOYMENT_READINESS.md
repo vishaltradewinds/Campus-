@@ -277,3 +277,5 @@ A green build, successful emulator test, open pull request, or code implementati
 - Offer acceptance now requires the linked offer record to exist, match the opportunity/student/employer, and still be in `issued` state. The offer is atomically marked accepted with the student's acceptance.
 - Joining now requires the linked offer to be accepted; the offer is marked joined. Placement salary and success-fee compensation are derived from the accepted offer terms rather than the opportunity's indicative salary field.
 - These checks reduce reliance on client-supplied workflow state. They do not replace end-to-end tests or a full audit of every Firestore collection and read path.
+
+- Employer calls now require the recipient institution to be currently empanelled. Student consent rechecks campaign-employer, targeted-institution and student-institution lineage against the persisted opportunity.
