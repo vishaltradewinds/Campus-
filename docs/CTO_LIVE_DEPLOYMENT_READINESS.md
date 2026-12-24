@@ -121,3 +121,42 @@ A green build, successful emulator test, open pull request, or code implementati
 - These are incomplete service metrics, not workspace billing records or invoice evidence. Render payment-method state, workspace spend limit, instance-hour usage, build minutes, aggregate bandwidth, invoices and charges remain UNVERIFIED.
 - No Render resource was changed. Cost/billing gate remains OPEN.
 - Detailed limitations are recorded in `docs/COST_CONTROL_AND_BILLING_POLICY.md` (follow-up commit `f98353f5087f728e242f38ef14272365de746704`).
+
+
+## 24 Dec 2026 — Zero-billing engineering and Firestore usage checkpoint
+
+**Branch:** `cto/payment-integrity-release-readiness`  
+**PR:** #43 (stacked on `security/dependency-remediation`; draft/open/unmerged)  
+**Latest commit:** `c307d5f9ad8b72320e6a8aabc338aaf99eaf2e0e`  
+**Release status:** PRODUCTION HOLD
+
+### Verified repository changes
+
+- Runtime AI mode resolves missing/invalid configuration to deterministic fallback. Hosted Gemini requires explicit external-provider approval AND zero-cost acknowledgement. Ollama is restricted to loopback HTTP endpoints.
+- New Razorpay order creation requires `PAYMENTS_ENABLED=true`; example environment defaults to false. Signed webhook reconciliation remains enabled for legitimate in-flight provider events.
+- Student Career Passport evidence listener is capped at 100 records; the UI warns when the cap is reached. The query avoids adding a new composite index dependency.
+- Candidate projection rejects more than 100 evidence references before fan-out reads; API returns HTTP 409. Regression test verifies no evidence reads and no writes occur for an oversized set.
+- Whole checked-in application TS/TSX source scan found no Firestore polling loop. Auth context uses a user-document point read; role-specific collection listeners have cleanup and caps of 100–500 records. These are bounded snapshots, not cursor pagination.
+- Candidate projection read budget is now explicit. Admin review queue and student evidence history still need cursor pagination for larger volumes.
+
+### CI evidence
+
+- Run #1187 (commit `d7bb77227e1470ea9cb819ef8aafcd314c622226`) completed successfully, but predates the evidence-history and projection-read-budget changes.
+- Runs #1192 (code commit `8c41c3db29f0fc35ad9e7b83b0ca91d6e1c79c28`) and #1193 (latest documentation commit `c307d5f9ad8b72320e6a8aabc338aaf99eaf2e0e`) were observed queued/in progress. Do not claim latest-head acceptance until #1193 completes successfully.
+- Earlier #1190 succeeded on `fd9e5dabb8a6bce6795b648750e8984ae1fefb52`; it predates the candidate-projection fan-out cap.
+
+### Billing and operational state
+
+- Target approved infrastructure spend remains ₹0/month.
+- Firebase Spark/no-linked-billing and Render Free/payment-method/spend-limit/invoice state remain owner-console verification items. No billing setting was changed.
+- No production deployment, merge, service suspension, database migration or paid provider activation was performed.
+- Source limits do not establish actual provider cost. Measure Firestore usage in a synthetic pilot and inspect provider billing consoles before any traffic expansion.
+
+### Next gates
+
+1. Wait for latest-head CI #1193 and resolve any failures.
+2. Complete cursor pagination for student evidence and admin review queue before volume growth.
+3. Review whether super-admin's 500-user live listener should become an on-demand paginated query; do not reduce it blindly because the current admin UI consumes the list.
+4. Measure Firestore read/write usage using synthetic role accounts.
+5. Verify Firebase and Render billing account settings directly.
+6. Keep production HOLD until independent security, privacy, operational, billing and rollback gates are accepted.
