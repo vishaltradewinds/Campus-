@@ -713,3 +713,48 @@ test('employer cannot advance an invited opportunity without explicit student co
     payload: { opportunityId: 'opp-no-consent', nextStage: 'assessment_pending' },
   }), /Candidate consent is required/);
 });
+
+
+test('employer verification updates private and curated public projections together', async () => {
+  const calls = installMock({
+    'users/admin-1': { role: 'super_admin' },
+    'employers/employer-1': {
+      id: 'employer-1', name: 'Employer', industry: 'Technology', headquarters: 'India',
+      verificationStatus: 'pending', contactEmail: 'private@example.test', gstinOrCin: 'PRIVATE',
+    },
+  });
+  await backend.executeTrustedProfileMutation({
+    actorUid: 'admin-1', requestId: 'verify-employer-public-1', action: 'UPDATE_EMPLOYER_VERIFICATION',
+    payload: { employerId: 'employer-1', status: 'verified' },
+  });
+  const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit);
+  const body = JSON.parse(String(commit?.init?.body));
+  const publicWrite = body.writes.find((w: any) => w.update.name.endsWith('/publicEmployers/employer-1'));
+  assert.ok(publicWrite);
+  assert.equal(publicWrite.update.fields.verificationStatus.stringValue, 'verified');
+  assert.equal(publicWrite.update.fields.contactEmail, undefined);
+  assert.equal(publicWrite.update.fields.gstinOrCin, undefined);
+});
+
+test('institution empanelment updates the curated public projection without contact details', async () => {
+  const calls = installMock({
+    'users/admin-1': { role: 'super_admin' },
+    'institutions/inst-1': {
+      id: 'inst-1', name: 'Institution', code: 'AISHE-1', state: 'MP', city: 'Bhopal',
+      type: 'Autonomous College', empanelmentStatus: 'pending_empanelment',
+      placementOfficerEmail: 'private@example.test', placementOfficerPhone: '9999999999',
+      specializations: ['Engineering'],
+    },
+  });
+  await backend.executeTrustedProfileMutation({
+    actorUid: 'admin-1', requestId: 'empanel-institution-public-1', action: 'UPDATE_INSTITUTION_EMPANELMENT',
+    payload: { institutionId: 'inst-1', status: 'empanelled' },
+  });
+  const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit);
+  const body = JSON.parse(String(commit?.init?.body));
+  const publicWrite = body.writes.find((w: any) => w.update.name.endsWith('/publicInstitutions/inst-1'));
+  assert.ok(publicWrite);
+  assert.equal(publicWrite.update.fields.empanelmentStatus.stringValue, 'empanelled');
+  assert.equal(publicWrite.update.fields.placementOfficerEmail, undefined);
+  assert.equal(publicWrite.update.fields.placementOfficerPhone, undefined);
+});
