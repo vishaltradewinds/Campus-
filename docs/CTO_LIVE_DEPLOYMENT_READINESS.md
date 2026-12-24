@@ -206,3 +206,15 @@ A green build, successful emulator test, open pull request, or code implementati
 - Existing deduplication remains in place; the older-page list is preserved while the live first page updates.
 - Commits: student panel `fafab75278db0cf16981ba3300484d47e78bb196`; admin panel `427decb6435e9e3372f037370ea62936bc828da1`.
 - Tests/build/emulator/browser validation intentionally deferred. Exact-head acceptance remains OPEN.
+
+
+## 24 Dec 2026 — Razorpay webhook integrity hardening (engineering-only; tests deferred)
+
+- Webhook event types are now allow-listed to the four implemented events: `payment.authorized`, `payment.captured`, `payment.failed`, and `order.paid`.
+- Provider event IDs are hashed before use as Firestore document IDs. The original provider event ID remains in the immutable event record. This prevents externally supplied slash/path characters from altering Firestore document paths while preserving deterministic replay handling.
+- Payment webhooks require a valid payment ID; all supported events require a valid order ID, positive safe-integer amount, three-letter currency, and event-consistent status.
+- The HTTP route now rejects incomplete payloads before trusted persistence. `order.paid` status is taken from the order entity rather than incorrectly falling back to the literal event name.
+- Invoice state can transition to `paid` only from `issued`, `authorized`, or `payment_failed`. A later capture for an already-paid invoice is retained as a billing event but cannot re-apply the paid transition or replace the invoice's last-payment reference.
+- Commits: `31835970ddd275a28a102430e2851678022c8e80`, `7c1115ef0adcc7f96f3144fbb158b200a47feb04`, `221cbfc20345a17421eae4f7406075844f02ff0b`.
+- No payment credentials, provider dashboard settings, live payment calls, or commercial activation were changed. Refunds, partial refunds, disputes, chargebacks, settlement reconciliation and stuck-order recovery remain unimplemented release gates; they require a separately designed and reviewed ledger/reconciliation workflow.
+- Tests/build/emulator/browser validation intentionally deferred by owner instruction. These changes are engineering work, not acceptance evidence.
