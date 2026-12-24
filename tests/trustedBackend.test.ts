@@ -657,3 +657,23 @@ test('evidence claims are excluded unless their matching consent scope is enable
   assert.equal(fields.institutionId, undefined);
   assert.equal(fields.institutionName, undefined);
 });
+
+
+test('candidate projection fails closed before fan-out when evidence references exceed the bounded read budget', async () => {
+  const evidenceIds = Array.from({ length: 101 }, (_, index) => `ev-${index}`);
+  const calls = installMock({
+    'users/emp-cap': { role: 'employer' },
+    'campaigns/camp-cap': { employerId: 'emp-cap', requirement: { role: 'Analyst' } },
+    'students/stu-cap': {
+      name: 'Candidate',
+      campaignConsents: { 'camp-cap': { status: 'approved', employerId: 'emp-cap', updatedAt: 'consent-cap-v1' } },
+      evidenceIds,
+    },
+  });
+  await assert.rejects(
+    () => backend.provisionCandidateProjection({ actorUid: 'emp-cap', campaignId: 'camp-cap', studentId: 'stu-cap', requestId: 'projection-cap-1' }),
+    /safe projection limit \(100\)/,
+  );
+  assert.equal(calls.some(call => /documents\/careerEvidence\//.test(call.url)), false);
+  assert.equal(calls.some(call => call.url.includes(':commit')), false);
+});
