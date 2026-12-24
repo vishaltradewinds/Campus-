@@ -17,8 +17,13 @@ async function seed(data: Record<string, Record<string, unknown>>) {
   });
 }
 
-function roleContext(uid: string, role: 'student' | 'institution' | 'employer' | 'super_admin'): RulesTestContext {
-  return testEnv.authenticatedContext(uid, { role });
+async function roleContext(uid: string, role: 'student' | 'institution' | 'employer' | 'super_admin'): Promise<RulesTestContext> {
+  // Firestore rules deliberately ignore custom role claims; seed the current server-managed role record.
+  const email = `${uid}@example.test`;
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), 'users', uid), { uid, role, email });
+  });
+  return testEnv.authenticatedContext(uid, { email });
 }
 
 before(async () => {
@@ -29,7 +34,7 @@ before(async () => {
 });
 
 test('employer global discovery query is restricted to verified employers', async () => {
-  const employer = roleContext('employer-1', 'employer');
+  const employer = await roleContext('employer-1', 'employer');
   await seed({
     'employers/employer-1': { id: 'employer-1', name: 'Owner Employer', verificationStatus: 'pending' },
     'employers/verified-employer': { id: 'verified-employer', name: 'Verified Employer', verificationStatus: 'verified' },
@@ -43,7 +48,7 @@ test('employer global discovery query is restricted to verified employers', asyn
 });
 
 test('student cannot alter platform verification fields', async () => {
-  const student = roleContext('student-1', 'student');
+  const student = await roleContext('student-1', 'student');
   await seed({
     'students/student-1': {
       id: 'student-1', name: 'Student', institutionId: 'inst-1',
@@ -52,12 +57,16 @@ test('student cannot alter platform verification fields', async () => {
   });
 
   const db = student.firestore();
-  await assertSucceeds(updateDoc(doc(db, 'students', 'student-1'), { availability: 'not_currently_available' }));
+  await assertSucceeds(updateDoc(doc(db, 'students', 'student-1'), { name: 'Updated Student' }));
+  await assertFails(updateDoc(doc(db, 'students', 'student-1'), { availability: 'not_currently_available' }));
   await assertFails(updateDoc(doc(db, 'students', 'student-1'), { platformVerificationStatus: 'verified' }));
+  await assertFails(updateDoc(doc(db, 'students', 'student-1'), { skills: [{ name: 'React', badge: 'Gold', verifiedBy: 'Student' }] }));
+  await assertFails(updateDoc(doc(db, 'students', 'student-1'), { placementStatus: 'placed', placedCompany: 'Fake Employer' }));
+  await assertFails(updateDoc(doc(db, 'users', 'student-1'), { role: 'super_admin' }));
 });
 
 test('candidate projections are not client-writable', async () => {
-  const student = roleContext('student-2', 'student');
+  const student = await roleContext('student-2', 'student');
   const db = student.firestore();
   await assertFails(setDoc(doc(db, 'candidateProfiles', 'profile-student-2'), {
     studentId: 'student-2', employerId: 'employer-1', email: 'should-not-write@example.test',
@@ -65,7 +74,7 @@ test('candidate projections are not client-writable', async () => {
 });
 
 test('institution query can read only its own students and targeted campaigns', async () => {
-  const institution = roleContext('institution-1', 'institution');
+  const institution = await roleContext('institution-1', 'institution');
   await seed({
     'institutions/institution-1': { id: 'institution-1', name: 'Institution', empanelmentStatus: 'empanelled' },
     'students/student-owned': { id: 'student-owned', name: 'Owned Student', institutionId: 'institution-1' },
@@ -83,7 +92,7 @@ test('institution query can read only its own students and targeted campaigns', 
 });
 
 test('institution cannot read an unrelated campaign by direct lookup', async () => {
-  const institution = roleContext('institution-2', 'institution');
+  const institution = await roleContext('institution-2', 'institution');
   await seed({
     'institutions/institution-2': { id: 'institution-2', name: 'Institution', empanelmentStatus: 'empanelled' },
     'campaigns/unrelated': { id: 'unrelated', employerId: 'employer-1', targetedInstitutionIds: ['other-institution'] },
@@ -98,7 +107,7 @@ after(async () => {
 
 
 test('candidate projection reads require matching current approved consent and scopes', async () => {
-  const employer = roleContext('employer-1', 'employer');
+  const employer = await roleContext('employer-1', 'employer');
   const scope = { academicDataShared: false, skillBenchmarksShared: true, projectReposShared: false, contactInfoShared: false };
   await seed({
     'students/student-1': {
@@ -127,7 +136,7 @@ test('candidate projection reads require matching current approved consent and s
 });
 
 test('candidate projection consent must match the requesting employer', async () => {
-  const employer = roleContext('employer-1', 'employer');
+  const employer = await roleContext('employer-1', 'employer');
   const scope = { academicDataShared: false, skillBenchmarksShared: false, projectReposShared: false, contactInfoShared: false };
   await seed({
     'students/student-2': { id: 'student-2', campaignConsents: { 'campaign-2': { status: 'approved', employerId: 'employer-2', updatedAt: 'consent-v1', ...scope } } },
@@ -137,7 +146,7 @@ test('candidate projection consent must match the requesting employer', async ()
 });
 
 test('clients cannot directly mutate recruitment workflow collections', async () => {
-  const employer = roleContext('employer-1', 'employer');
+  const employer = await roleContext('employer-1', 'employer');
   const db = employer.firestore();
   await assertFails(setDoc(doc(db, 'requirements', 'req-1'), { id: 'req-1', employerId: 'employer-1' }));
   await assertFails(setDoc(doc(db, 'campaigns', 'camp-1'), { id: 'camp-1', employerId: 'employer-1' }));
@@ -147,8 +156,8 @@ test('clients cannot directly mutate recruitment workflow collections', async ()
 
 
 test('Career Passport evidence is readable only by its student or super admin and is never client-writable', async () => {
-  const student = roleContext('student-evidence', 'student');
-  const otherStudent = roleContext('student-other', 'student');
+  const student = await roleContext('student-evidence', 'student');
+  const otherStudent = await roleContext('student-other', 'student');
   await seed({
     'careerEvidence/evidence-1': { id: 'evidence-1', studentId: 'student-evidence', status: 'submitted', claimType: 'education' },
   });
@@ -160,7 +169,7 @@ test('Career Passport evidence is readable only by its student or super admin an
 
 
 test('Career Passport evidence pagination is stable, duplicate-free, and exhaustive', async () => {
-  const student = roleContext('student-page', 'student');
+  const student = await roleContext('student-page', 'student');
   const rows: Record<string, Record<string, unknown>> = {};
   for (let index = 0; index < 123; index += 1) {
     const id = `evidence-${String(index).padStart(3, '0')}`;
@@ -197,7 +206,7 @@ test('Career Passport evidence pagination is stable, duplicate-free, and exhaust
 
 test('Career Passport admin queue pagination filters statuses across the full queue', async () => {
   await testEnv.clearFirestore();
-  const admin = roleContext('admin-evidence-page', 'super_admin');
+  const admin = await roleContext('admin-evidence-page', 'super_admin');
   const rows: Record<string, Record<string, unknown>> = {};
   for (let index = 0; index < 61; index += 1) {
     const id = `queue-${String(index).padStart(3, '0')}`;
@@ -223,4 +232,55 @@ test('Career Passport admin queue pagination filters statuses across the full qu
     const b = rows[`careerEvidence/${right}`].submittedAt as string;
     return b.localeCompare(a) || right.localeCompare(left);
   }));
+});
+
+
+test('new student profiles cannot self-assert trusted skills, verification, or placement', async () => {
+  const student = await roleContext('student-create', 'student');
+  const db = student.firestore();
+  await assertFails(setDoc(doc(db, 'students', 'student-create'), {
+    id: 'student-create', email: 'student-create@example.test', name: 'Student',
+    candidateType: 'independent_direct', isEmpanelledCampus: false, institutionId: '',
+    institutionName: 'Direct Candidate', institutionCode: 'DIRECT-IND',
+    institutionVerificationStatus: 'not_applicable', platformVerificationStatus: 'verified',
+    placementStatus: 'placed', availability: 'actively_seeking', skills: [{ name: 'React', badge: 'Gold', verifiedBy: 'Self' }],
+  }));
+  await assertSucceeds(setDoc(doc(db, 'students', 'student-create'), {
+    id: 'student-create', email: 'student-create@example.test', name: 'Student',
+    candidateType: 'independent_direct', isEmpanelledCampus: false, institutionId: '',
+    institutionName: 'Direct Candidate', institutionCode: 'DIRECT-IND',
+    institutionVerificationStatus: 'not_applicable', platformVerificationStatus: 'pending',
+    placementStatus: 'in_process', availability: 'actively_seeking', skills: [],
+    selfDeclaredSkills: ['React'], projects: [], internships: [], assessments: [],
+  }));
+});
+
+test('employers and institutions cannot self-assert verification or empanelment', async () => {
+  const employer = await roleContext('employer-create', 'employer');
+  const institution = await roleContext('institution-create', 'institution');
+  await assertFails(setDoc(doc(employer.firestore(), 'employers', 'employer-create'), {
+    id: 'employer-create', name: 'Fake Verified Employer', verified: true, verificationStatus: 'verified',
+    openRequirementsCount: 0, totalHiresCount: 0, reputationScore: 0,
+  }));
+  await assertSucceeds(setDoc(doc(employer.firestore(), 'employers', 'employer-create'), {
+    id: 'employer-create', name: 'Pending Employer', verified: false, verificationStatus: 'pending',
+    openRequirementsCount: 0, totalHiresCount: 0, reputationScore: 0,
+  }));
+  await assertFails(setDoc(doc(institution.firestore(), 'institutions', 'institution-create'), {
+    id: 'institution-create', name: 'Fake Empanelled Institution', empanelmentStatus: 'empanelled',
+    totalStudentSupply: 0, responseRatePercent: 0, historicalOfferRatePercent: 0,
+    historicalJoiningRatePercent: 0, overallRating: 0,
+  }));
+  await assertSucceeds(setDoc(doc(institution.firestore(), 'institutions', 'institution-create'), {
+    id: 'institution-create', name: 'Pending Institution', empanelmentStatus: 'pending_empanelment',
+    totalStudentSupply: 0, responseRatePercent: 0, historicalOfferRatePercent: 0,
+    historicalJoiningRatePercent: 0, overallRating: 0,
+  }));
+});
+
+test('super admins cannot bypass dual-control role changes with direct Firestore writes', async () => {
+  const admin = await roleContext('admin-role-test', 'super_admin');
+  const target = await roleContext('target-role-test', 'student');
+  await assertFails(updateDoc(doc(admin.firestore(), 'users', 'target-role-test'), { role: 'super_admin' }));
+  await assertFails(updateDoc(doc(target.firestore(), 'users', 'target-role-test'), { role: 'employer' }));
 });
