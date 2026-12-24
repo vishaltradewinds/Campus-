@@ -334,3 +334,14 @@ A green build, successful emulator test, open pull request, or code implementati
 - Run Firestore Rules emulator tests, trusted-backend tests, typecheck/build, index/query qualification and browser workflows only in the separately authorized test phase. No tests, builds, emulator checks, CI runs, browser checks, live Firebase calls or Razorpay calls were run in this pass.
 - Payment lifecycle gaps remain: refunds, partial refunds, disputes/chargebacks, settlement/bank reconciliation, fee/tax accounting and finance exception workflows are not implemented.
 - Production remains HOLD. No credentials, billing settings, live provider settings, production data, deployments, merges or branch/workspace topology were changed.
+
+
+## 24 Dec 2026 — Verified-tenant recruitment gates and candidate registration trust boundary (source-only)
+
+- Employer verification is now rechecked at campaign creation, institutional call dispatch, candidate projection provisioning, and employer-driven opportunity stage changes. Student consent submission checks that the campaign employer remains verified before granting consent; declining remains available without granting data access.
+- Institution empanelment is rechecked before responding to calls, provisioning candidate projections, and institution-driven stage changes.
+- Firestore Rules now require current employer verification for employer reads of consented opportunities and candidate projections, and current institution empanelment for institution reads of calls and opportunities. Existing tenant ownership and explicit candidate consent checks remain in place.
+- Candidate stage transitions validate the opportunity identifier before document lookup. A student may decline an invitation while `consentGranted` remains false; all other stage changes still require consent.
+- The independent-candidate trusted registration path now builds a closed profile object instead of spreading arbitrary client fields. It allow-lists credential metadata, bounds academic values and project content, keeps verified skills empty, forces platform verification to pending, forces placement to in-process, and uses an empty institution ID for independent registration. Default privacy settings are restrictive.
+- Added source regression cases for unverified employer campaign creation, consent-free invitation decline, and rules denying opportunity reads to unverified/non-empanelled tenants. Existing trusted-backend fixtures were updated to include current verified employer state where appropriate.
+- Tests, builds, Firestore emulator, browser workflows and CI were not run or manually triggered. These are authored regression cases awaiting the separately authorized test phase. Production remains HOLD; no live Firestore reads/writes, provider calls, credentials, billing settings, merge or deployment occurred.
