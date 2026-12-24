@@ -170,3 +170,10 @@ A green build, successful emulator test, open pull request, or code implementati
 - Emulator regression coverage exercises 123 student records across 50/50/23 pages, cursor exhaustion, duplicate-free results, stable timestamp/document-ID order, and the admin status-in query across pages.
 - A first emulator attempt exposed shared test-fixture contamination in the admin test; the fixture now clears Firestore before seeding. The subsequent emulator run is pending/processing on an earlier intermediate PR head; do not mark the current head as CI-passed until a run validates its exact SHA.
 - These are source and emulator changes only. Composite indexes have **not** been deployed to Firebase; real-project index readiness, Firestore usage, Spark/billing state and free-database eligibility remain unverified. Production remains HOLD.
+
+
+## 24 Dec 2026 — CI acceptance for evidence pagination
+
+- Exact PR head `48b705827cddb18f34945c36c6975c4d9bb6b40b` passed NexusTalent Production Gate run #1203 (GitHub Actions run `51560897809`). All 17 substantive stages succeeded: typecheck; matching, trusted-backend and commercial regression suites; high/critical dependency audit; Firestore/Auth emulator authorization tests; application build/startup smoke; production-container build and smoke.
+- This confirms repository/CI acceptance for this code snapshot only. It does not verify the live Firebase project's billing linkage, Spark plan, named-database free quota, deployed indexes, production usage, or operational SLA.
+- No Firebase index deployment, application deployment, merge, billing/configuration change or paid service activation was performed. PR #43 remains draft/open; production remains HOLD.
