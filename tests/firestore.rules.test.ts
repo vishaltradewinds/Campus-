@@ -97,27 +97,43 @@ after(async () => {
 });
 
 
-test('candidate projection reads require current approved consent', async () => {
+test('candidate projection reads require matching current approved consent and scopes', async () => {
   const employer = roleContext('employer-1', 'employer');
+  const scope = { academicDataShared: false, skillBenchmarksShared: true, projectReposShared: false, contactInfoShared: false };
   await seed({
     'students/student-1': {
       id: 'student-1',
-      campaignConsents: { 'campaign-1': { status: 'denied' } },
+      campaignConsents: { 'campaign-1': { status: 'denied', employerId: 'employer-1', updatedAt: 'consent-v1', ...scope } },
     },
     'candidateProfiles/profile-1': {
-      studentId: 'student-1',
-      employerId: 'employer-1',
-      campaignId: 'campaign-1',
+      studentId: 'student-1', employerId: 'employer-1', campaignId: 'campaign-1',
+      projectionVersion: 3, consentUpdatedAt: 'consent-v1', consentScope: scope,
     },
   });
   await assertFails(getDoc(doc(employer.firestore(), 'candidateProfiles', 'profile-1')));
   await testEnv.withSecurityRulesDisabled(async context => {
     await setDoc(doc(context.firestore(), 'students', 'student-1'), {
       id: 'student-1',
-      campaignConsents: { 'campaign-1': { status: 'approved' } },
+      campaignConsents: { 'campaign-1': { status: 'approved', employerId: 'employer-1', updatedAt: 'consent-v1', ...scope } },
     });
   });
   await assertSucceeds(getDoc(doc(employer.firestore(), 'candidateProfiles', 'profile-1')));
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'students', 'student-1'), {
+      campaignConsents: { 'campaign-1': { status: 'approved', employerId: 'employer-1', updatedAt: 'consent-v2', ...scope, contactInfoShared: true } },
+    });
+  });
+  await assertFails(getDoc(doc(employer.firestore(), 'candidateProfiles', 'profile-1')));
+});
+
+test('candidate projection consent must match the requesting employer', async () => {
+  const employer = roleContext('employer-1', 'employer');
+  const scope = { academicDataShared: false, skillBenchmarksShared: false, projectReposShared: false, contactInfoShared: false };
+  await seed({
+    'students/student-2': { id: 'student-2', campaignConsents: { 'campaign-2': { status: 'approved', employerId: 'employer-2', updatedAt: 'consent-v1', ...scope } } },
+    'candidateProfiles/profile-2': { studentId: 'student-2', employerId: 'employer-1', campaignId: 'campaign-2', projectionVersion: 3, consentUpdatedAt: 'consent-v1', consentScope: scope },
+  });
+  await assertFails(getDoc(doc(employer.firestore(), 'candidateProfiles', 'profile-2')));
 });
 
 test('clients cannot directly mutate recruitment workflow collections', async () => {
