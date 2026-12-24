@@ -176,7 +176,14 @@ app.post("/api/commercial/razorpay/webhook", async (req, res) => {
   if(!['payment.authorized','payment.captured','payment.failed','order.paid'].includes(eventType))return res.status(200).json({received:true,ignored:true});
   const eventId=req.header("x-razorpay-event-id")||razorpayWebhookDigest(raw,secret);
   const payment=body?.payload?.payment?.entity; const order=body?.payload?.order?.entity;
-  await recordRazorpayWebhook({eventId,eventType,orderId:order?.id||payment?.order_id,paymentId:payment?.id,status:payment?.status||eventType,amountMinor:Number(payment?.amount??order?.amount),currency:payment?.currency||order?.currency||'',invoiceId:order?.notes?.invoiceId||payment?.notes?.invoiceId});
+  const orderId=order?.id||payment?.order_id;
+  const status=eventType==='order.paid'?order?.status:payment?.status;
+  const amount=payment?.amount??order?.amount;
+  const currency=payment?.currency||order?.currency;
+  if(!orderId||!status||!Number.isSafeInteger(Number(amount))||!currency||(eventType.startsWith('payment.')&&!payment?.id)){
+    return res.status(400).json({error:"Payment webhook payload is incomplete"});
+  }
+  await recordRazorpayWebhook({eventId,eventType,orderId,paymentId:payment?.id,status,amountMinor:Number(amount),currency,invoiceId:order?.notes?.invoiceId||payment?.notes?.invoiceId});
   return res.status(200).json({received:true});
  }catch(error){console.error('Razorpay webhook processing failed',error);return res.status(500).json({error:"Webhook processing failed"});}
 });
