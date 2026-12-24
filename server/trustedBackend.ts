@@ -293,6 +293,8 @@ export async function recordRazorpayWebhook(input:{eventId:string;eventType:stri
  }catch(e){await rollback(t);throw e;}
 }
 
+const MAX_CANDIDATE_PROJECTION_EVIDENCE_READS = 100;
+
 export async function provisionCandidateProjection(input:CandidateProjectionRequest & {firebaseIdToken?:string}):Promise<{projectionId:string;replayed:boolean}>{
  return firebaseIdTokenContext.run(input.firebaseIdToken || '', async()=>{ if(!RE.test(input.requestId))throw new Error('Invalid requestId'); const t=await begin(); try{
   const [actor,campaign,student]=await Promise.all([readTx(nameOf('users',input.actorUid),t),readTx(nameOf('campaigns',input.campaignId),t),readTx(nameOf('students',input.studentId),t)]);
@@ -304,7 +306,7 @@ export async function provisionCandidateProjection(input:CandidateProjectionRequ
   const consent=student.campaignConsents?.[input.campaignId]; if(!consent||consent.status!=='approved')throw new Error('Explicit campaign consent is required before projection'); if(consent.employerId!==campaign.employerId)throw new Error('Consent does not match the campaign employer'); if(typeof consent.updatedAt!=='string'||!consent.updatedAt)throw new Error('Current consent timestamp is required before projection');
   const id=hash(`${campaign.employerId}:${input.campaignId}:${input.studentId}`), pn=nameOf('candidateProfiles',id), an=nameOf('auditEvents',hash(`${input.requestId}:${input.actorUid}:${input.campaignId}:${input.studentId}`));
   const [existing,existingAudit]=await Promise.all([readTx(pn,t),readTx(an,t)]); if(existingAudit){await rollback(t);return {projectionId:id,replayed:true};}
-  const evidenceIds=Array.isArray(student.evidenceIds)?student.evidenceIds:[]; const evidenceRecords=(await Promise.all(evidenceIds.map((eid:string)=>readTx(nameOf('careerEvidence',eid),t)))).filter(Boolean) as any[];
+  const evidenceIds=Array.isArray(student.evidenceIds)?student.evidenceIds:[]; if(evidenceIds.length>MAX_CANDIDATE_PROJECTION_EVIDENCE_READS)throw new Error(`Candidate evidence exceeds safe projection limit (${MAX_CANDIDATE_PROJECTION_EVIDENCE_READS}); reduce the verified evidence set before projection`); const evidenceRecords=(await Promise.all(evidenceIds.map((eid:string)=>readTx(nameOf('careerEvidence',eid),t)))).filter(Boolean) as any[];
   const verifiedEvidence=evidenceRecords.filter((e:any)=>e.status==='verified' && (!e.expiresAt || new Date(e.expiresAt).getTime()>Date.now()) && e.studentId===input.studentId);
   const scope={academicDataShared:consent.academicDataShared===true,skillBenchmarksShared:consent.skillBenchmarksShared===true,projectReposShared:consent.projectReposShared===true,contactInfoShared:consent.contactInfoShared===true};
   const evidenceScope:Record<string,string>={institution:'academicDataShared',education:'academicDataShared',skill:'skillBenchmarksShared',assessment:'skillBenchmarksShared',project:'projectReposShared'};
