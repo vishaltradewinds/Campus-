@@ -195,7 +195,7 @@ test('Career Passport evidence pagination is stable, duplicate-free, and exhaust
   }));
 });
 
-test('Career Passport admin queue pagination supports status-in filter and excludes other students', async () => {
+test('Career Passport admin queue pagination filters statuses across the full queue', async () => {
   await testEnv.clearFirestore();
   const admin = roleContext('admin-evidence-page', 'super_admin');
   const rows: Record<string, Record<string, unknown>> = {};
@@ -218,4 +218,9 @@ test('Career Passport admin queue pagination supports status-in filter and exclu
   assert.equal(ids.length, 40);
   assert.equal(new Set(ids).size, 40);
   assert.ok([...first.docs, ...second.docs, ...third.docs].every(snapshot => ['submitted', 'under_review'].includes(String(snapshot.data().status))));
+  assert.deepEqual(ids, [...ids].sort((left, right) => {
+    const a = rows[`careerEvidence/${left}`].submittedAt as string;
+    const b = rows[`careerEvidence/${right}`].submittedAt as string;
+    return b.localeCompare(a) || right.localeCompare(left);
+  }));
 });
