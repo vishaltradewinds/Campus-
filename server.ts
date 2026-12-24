@@ -121,7 +121,8 @@ async function ollamaGenerate(prompt: string): Promise<string | null> {
     const response = await fetch(`${base.replace(/\/$/, "")}/api/generate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model, prompt, stream: false, format: "json" })
+      body: JSON.stringify({ model, prompt, stream: false, format: "json" }),
+      signal: AbortSignal.timeout(30_000)
     });
     if (!response.ok) return null;
     const data = await response.json() as { response?: string };
@@ -159,7 +160,7 @@ app.post("/api/commercial/razorpay/order", rateLimit, verifyFirebaseIdToken, asy
    return res.status(409).json({error:"This payment request is already reserved and requires order-creation reconciliation. Do not retry with a new requestId."});
   }
   const authHeader=Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-  const providerResponse=await fetch('https://api.razorpay.com/v1/orders',{method:'POST',headers:{Authorization:`Basic ${authHeader}`,'Content-Type':'application/json'},body:JSON.stringify({amount:quote.totalMinor,currency:'INR',receipt,notes:{invoiceId,campaignId:parsed.data.campaignId,ownerUid:identity.uid}})});
+  const providerResponse=await fetch('https://api.razorpay.com/v1/orders',{method:'POST',headers:{Authorization:`Basic ${authHeader}`,'Content-Type':'application/json'},body:JSON.stringify({amount:quote.totalMinor,currency:'INR',receipt,notes:{invoiceId,campaignId:parsed.data.campaignId,ownerUid:identity.uid}}),signal:AbortSignal.timeout(12_000)});
   if(!providerResponse.ok){console.error('Razorpay order creation failed',{status:providerResponse.status,invoiceId}); return res.status(502).json({error:"Payment order could not be created; invoice reservation requires reconciliation"});}
   const order=await providerResponse.json() as {id?:string;amount?:number;currency?:string}; if(!order.id||order.amount!==quote.totalMinor||order.currency!=='INR') return res.status(502).json({error:"Payment provider order did not match the reserved invoice; reconciliation is required"});
   const result=await createCommercialInvoice({actorUid:identity.uid,firebaseIdToken:res.locals.firebaseIdToken as string,requestId:parsed.data.requestId,invoiceId,ownerUid:identity.uid,amountMinor:quote.totalMinor,currency:'INR',description:parsed.data.description,providerOrderId:order.id,campaignId:parsed.data.campaignId});
