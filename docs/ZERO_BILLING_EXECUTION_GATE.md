@@ -33,8 +33,8 @@ This is the lowest-disruption path to a bounded-cost pilot because the applicati
 
 ## 3. Required engineering controls
 
-1. **AI fail-closed:** `AI_MODE=fallback` must be the runtime default when the variable is missing or invalid. A fallback-mode request must not initialize or call a hosted model client. Tests must stub outbound network access and assert zero model requests.
-2. **Payments fail-closed:** payment order creation must return a controlled unavailable response when live merchant credentials or the explicit payment-enable flag are absent. No test may use live credentials. Webhooks must not activate paid service entitlements without provider signature and amount/order verification.
+1. **AI fail-closed:** `AI_MODE=fallback` is the runtime default when missing or invalid. Hosted Gemini requires BOTH `AI_EXTERNAL_PROVIDER_APPROVED=true` and `AI_ZERO_COST_ACK=true`; neither is enabled in `.env.example`. Ollama is local-mode only and its host/network costs must be separately understood. Tests cover the resolver defaults and explicit gates.
+2. **Payments fail-closed:** live Razorpay order creation requires `PAYMENTS_ENABLED=true` AND valid server-side credentials. The default is false. The webhook remains available to authenticate and reconcile legitimate in-flight events even while new order creation is disabled. No test may use live credentials.
 3. **No automatic paid fallback:** no code path may route an exhausted free-tier request to another paid model, database, queue, email, SMS or hosting provider.
 4. **Bounded Firestore access:** every listener must be scoped and unsubscribed; queries must be bounded/paginated; avoid unbounded fan-out and polling. Capture read/write estimates for the main student, employer and institution journeys.
 5. **Abuse limits:** authentication, AI, payment-order, webhook and expensive search paths need explicit request bounds. In-process rate limiting is not sufficient across multiple instances; production remains blocked until a distributed or edge-enforced control is qualified.
