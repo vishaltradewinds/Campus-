@@ -36,8 +36,7 @@ import {
 } from 'lucide-react';
 import { Employer, Institution, StudentCareerPassport, RecruitmentCampaign, CallForTalent, UserRole } from '../../types';
 import { CareerEvidenceReviewPanel } from './CareerEvidenceReviewPanel';
-import { executeTrustedProfileMutation } from '../../lib/trustedRecruitmentClient';
-import { listPendingSuperAdminRoleChanges, type PendingSuperAdminRoleChange } from '../../lib/trustedRecruitmentClient';
+import { executeTrustedProfileMutation, listPendingSuperAdminRoleChanges, type PendingSuperAdminRoleChange } from '../../lib/trustedRecruitmentClient';
 
 export const SuperAdminPortal: React.FC = () => {
   const { 
