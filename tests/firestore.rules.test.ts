@@ -284,3 +284,45 @@ test('super admins cannot bypass dual-control role changes with direct Firestore
   await assertFails(updateDoc(doc(admin.firestore(), 'users', 'target-role-test'), { role: 'super_admin' }));
   await assertFails(updateDoc(doc(target.firestore(), 'users', 'target-role-test'), { role: 'employer' }));
 });
+
+
+test('employers cannot read candidate opportunities before explicit student consent', async () => {
+  const employer = await roleContext('employer-consent-read', 'employer');
+  await seed({
+    'opportunities/opportunity-pending': {
+      id: 'opportunity-pending', employerId: 'employer-consent-read', studentId: 'student-a',
+      institutionId: 'institution-a', stage: 'invited', consentGranted: false, studentName: 'Private Student',
+    },
+    'opportunities/opportunity-consented': {
+      id: 'opportunity-consented', employerId: 'employer-consent-read', studentId: 'student-b',
+      institutionId: 'institution-a', stage: 'assessment_pending', consentGranted: true, studentName: 'Consenting Student',
+    },
+  });
+  const db = employer.firestore();
+  await assertFails(getDoc(doc(db, 'opportunities', 'opportunity-pending')));
+  const visible = await assertSucceeds(getDocs(query(
+    collection(db, 'opportunities'),
+    where('employerId', '==', 'employer-consent-read'),
+    where('consentGranted', '==', true),
+  )));
+  assert.deepEqual(visible.docs.map(d => d.id), ['opportunity-consented']);
+});
+
+test('campaigns containing embedded candidate records are hidden from tenant clients', async () => {
+  const employer = await roleContext('employer-campaign-private', 'employer');
+  const institution = await roleContext('institution-campaign-private', 'institution');
+  await seed({
+    'campaigns/legacy-private-campaign': {
+      id: 'legacy-private-campaign', employerId: 'employer-campaign-private',
+      targetedInstitutionIds: ['institution-campaign-private'],
+      candidateOpportunities: [{ studentId: 'student-private', studentName: 'Private Student' }],
+    },
+    'campaigns/clean-campaign': {
+      id: 'clean-campaign', employerId: 'employer-campaign-private',
+      targetedInstitutionIds: ['institution-campaign-private'],
+    },
+  });
+  await assertFails(getDoc(doc(employer.firestore(), 'campaigns', 'legacy-private-campaign')));
+  await assertFails(getDoc(doc(institution.firestore(), 'campaigns', 'legacy-private-campaign')));
+  await assertSucceeds(getDoc(doc(employer.firestore(), 'campaigns', 'clean-campaign')));
+});
