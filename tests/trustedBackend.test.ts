@@ -496,7 +496,7 @@ test('commercial invoice reservation replay returns the existing provider order 
     'campaigns/camp-pay': { employerId: 'emp-1' },
     'invoices/inv-payment-002': {
       id: 'inv-payment-002', ownerUid: 'emp-1', requestId: 'payment-request-002', amountMinor: 450000,
-      currency: 'INR', campaignId: 'camp-pay', status: 'issued', providerOrderId: 'order-existing',
+      currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay', status: 'issued', providerOrderId: 'order-existing',
     },
   });
   const result = await backend.reserveCommercialInvoice({
@@ -513,7 +513,7 @@ test('commercial invoice finalization binds exactly one provider order to its re
     'users/emp-1': { role: 'employer' },
     'invoices/inv-payment-003': {
       id: 'inv-payment-003', ownerUid: 'emp-1', requestId: 'payment-request-003', amountMinor: 450000,
-      currency: 'INR', campaignId: 'camp-pay', status: 'creating_order', providerOrderId: '',
+      currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay', status: 'creating_order', providerOrderId: '',
     },
   });
   const result = await backend.createCommercialInvoice({
