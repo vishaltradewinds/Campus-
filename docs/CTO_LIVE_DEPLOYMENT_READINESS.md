@@ -188,3 +188,12 @@ A green build, successful emulator test, open pull request, or code implementati
 - Commit: `979d4b8415a004303da7b08f146f4227a5eff655`.
 - Per owner direction, no test, build, emulator, browser, or deployment validation was started in this engineering pass. Exact-head validation is intentionally deferred.
 - No provider settings, billing, secrets, Firebase resources, payment settings, merge, or deployment were changed.
+
+
+## 24 Dec 2026 — External request time bounds (engineering-only; tests deferred)
+
+- Added a 30-second abort deadline to local Ollama generation so a stalled local model cannot hold an API request indefinitely.
+- Added a 12-second abort deadline to Razorpay order creation. If the provider request times out after dispatch, the deterministic invoice reservation remains in `creating_order`; the caller must reconcile the provider receipt/order before any retry. The code deliberately does not reset the reservation or create a second order on timeout.
+- Firebase Identity Toolkit lookup has an 8-second deadline from the preceding auth hardening commit.
+- Code commit: `7b0ac3bbb39dc455c3f26fc4c8adfdcd511e9283`.
+- Tests/build/emulator/browser/deployment validation remain deferred by owner instruction. No provider settings, credentials, billing, live payment calls, merge, or deployment were changed.
