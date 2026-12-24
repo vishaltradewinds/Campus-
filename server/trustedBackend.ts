@@ -497,3 +497,21 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
   writes.push({name:an,data:{eventId:aid,requestId:input.requestId,actorUid:input.actorUid,actorRole:actor.role,action:input.action,ids,timestamp:now,immutable:true}});await commit(t,writes);return {replayed:false,auditEventId:aid,ids};
  }catch(e){await rollback(t);throw e;}});
 }
+
+
+export interface PendingSuperAdminRoleChange {
+ id:string; targetUid:string; targetRole:string; previousRole:string; requestedBy:string;
+ requestedAt:string; expiresAt:string; status:'pending';
+}
+export async function listPendingSuperAdminRoleChanges(actorUid:string,firebaseIdToken:string):Promise<PendingSuperAdminRoleChange[]>{
+ return firebaseIdTokenContext.run(firebaseIdToken,async()=>{
+  const t=await begin();
+  try{
+   const actor=await readTx(nameOf('users',actorUid),t);
+   if(!actor||actor.role!=='super_admin')throw new Error('Super admin authorization is required');
+   const rows=await request<Array<{document?:Doc}>>(`${BASE}:runQuery`,{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'adminRoleChangeRequests'}],where:{fieldFilter:{field:{fieldPath:'status'},op:'EQUAL',value:{stringValue:'pending'}}},limit:100},transaction:t})});
+   const requests=(rows||[]).map(row=>fromDoc(row.document)).filter((row):row is Record<string,any>=>!!row);
+   return requests.map(row=>({id:String(row.id||''),targetUid:String(row.targetUid||''),targetRole:String(row.targetRole||''),previousRole:String(row.previousRole||''),requestedBy:String(row.requestedBy||''),requestedAt:String(row.requestedAt||''),expiresAt:String(row.expiresAt||''),status:'pending' as const})).filter(row=>/^[a-f0-9]{64}$/.test(row.id)&&row.targetUid&&row.requestedBy);
+  }finally{await rollback(t);}
+ });
+}

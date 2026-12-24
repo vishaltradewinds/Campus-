@@ -37,3 +37,16 @@ export async function executeTrustedProfileMutation(action: TrustedProfileMutati
   if (!response.ok) throw new Error(data.error || `Profile mutation failed (${response.status})`);
   return data;
 }
+
+export interface PendingSuperAdminRoleChange {
+  id: string; targetUid: string; targetRole: string; previousRole: string;
+  requestedBy: string; requestedAt: string; expiresAt: string; status: 'pending';
+}
+export async function listPendingSuperAdminRoleChanges(): Promise<PendingSuperAdminRoleChange[]> {
+  if (!auth.currentUser) throw new Error('Authentication is required.');
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch('/api/admin/super-admin-role-changes', { headers: { Authorization: `Bearer ${token}` } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Role request list failed (${response.status})`);
+  return Array.isArray(data.requests) ? data.requests : [];
+}

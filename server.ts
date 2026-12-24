@@ -9,7 +9,7 @@ import { quoteHiringCampaign } from "./src/lib/commercial";
 import { razorpayWebhookDigest, verifyRazorpayWebhookSignature } from "./src/lib/paymentSecurity";
 import { z } from "zod";
 import { parseMatchInsightsJson } from "./src/lib/matchInsights";
-import { provisionCandidateProjection, executeRecruitmentTransition, executeTrustedProfileMutation, submitCareerEvidence, createCommercialInvoice, reserveCommercialInvoice, authorizeCommercialCampaign, recordRazorpayWebhook, assertCommercialInvoiceOwner, reconcileCommercialOrder, type RecruitmentTransitionAction, type TrustedProfileMutationAction } from "./server/trustedBackend";
+import { provisionCandidateProjection, executeRecruitmentTransition, executeTrustedProfileMutation, submitCareerEvidence, createCommercialInvoice, reserveCommercialInvoice, authorizeCommercialCampaign, recordRazorpayWebhook, assertCommercialInvoiceOwner, reconcileCommercialOrder, listPendingSuperAdminRoleChanges, type RecruitmentTransitionAction, type TrustedProfileMutationAction } from "./server/trustedBackend";
 import { applyBaselineSecurityHeaders } from "./server/securityHeaders";
 
 dotenv.config();
@@ -240,6 +240,18 @@ app.post("/api/career-evidence", rateLimit, verifyFirebaseIdToken, async (req, r
   console.error("Career evidence submission failed",error); return res.status(500).json({error:"Career Passport evidence could not be submitted"});
 } });
 app.post("/api/recruitment/transitions", rateLimit, verifyFirebaseIdToken, async (req, res) => { const schema = z.object({ action: z.enum(['CREATE_REQUIREMENT_CAMPAIGN','SEND_CALLS','RESPOND_CALL','ACTIVATE_STUDENTS','SUBMIT_CONSENT','UPDATE_CONSENT_SCOPE','GLOBAL_CONSENT','ADVANCE_CANDIDATE_STAGE']), requestId: z.string().regex(/^[A-Za-z0-9._:-]{8,128}$/), payload: z.record(z.string(), z.any()) }); const parsed = schema.safeParse(req.body); if (!parsed.success) return res.status(400).json({ error: "action, requestId and payload are required" }); const identity = res.locals.identity as VerifiedIdentity; try { const result = await executeRecruitmentTransition({ actorUid: identity.uid, firebaseIdToken: res.locals.firebaseIdToken as string, action: parsed.data.action as RecruitmentTransitionAction, requestId: parsed.data.requestId, payload: parsed.data.payload }); return res.status(result.replayed ? 200 : 201).json({ success: true, ...result }); } catch (error) { const message = String(error); if (message.includes("not authorized") || message.includes("not authorized") || message.includes("not authorized") || message.includes("Role ") || message.includes("consent")) return res.status(403).json({ error: message }); if (message.includes("was not found") || message.includes("does not exist")) return res.status(404).json({ error: message }); if (message.includes("already") || message.includes("Invalid") || message.includes("required")) return res.status(409).json({ error: message }); console.error("Recruitment transition failed", error); return res.status(500).json({ error: "Recruitment transition could not be completed" }); } });
+app.get("/api/admin/super-admin-role-changes", rateLimit, verifyFirebaseIdToken, async (req,res)=>{
+ const identity=res.locals.identity as VerifiedIdentity;
+ try{
+  const requests=await listPendingSuperAdminRoleChanges(identity.uid,res.locals.firebaseIdToken as string);
+  return res.json({success:true,requests});
+ }catch(error){
+  const message=String(error);
+  if(message.includes("authorization")||message.includes("Super admin"))return res.status(403).json({error:message});
+  console.error("Pending administrator role requests could not be listed",error);
+  return res.status(500).json({error:"Pending administrator role requests could not be listed"});
+ }
+});
 app.post("/api/profile/mutations", rateLimit, verifyFirebaseIdToken, async (req, res) => {
  const schema = z.object({
   action: z.enum(['UPDATE_GLOBAL_PRIVACY','PUBLISH_INSTITUTION_AVAILABILITY','UPDATE_STUDENT_AVAILABILITY','ADD_VERIFIED_SKILL','UPDATE_EMPLOYER_VERIFICATION','UPDATE_INSTITUTION_EMPANELMENT','UPDATE_STUDENT_INSTITUTION_VERIFICATION','UPDATE_STUDENT_PLATFORM_VERIFICATION','REGISTER_INDEPENDENT_CANDIDATE','PROVISION_USER_ROLE','REQUEST_SUPER_ADMIN_ROLE_CHANGE','APPROVE_SUPER_ADMIN_ROLE_CHANGE','REVIEW_CAREER_EVIDENCE','DISPUTE_CAREER_EVIDENCE','RESOLVE_CAREER_EVIDENCE_DISPUTE']),
