@@ -253,13 +253,26 @@ export async function createCommercialInvoice(input:{actorUid:string;requestId:s
   }catch(e){await rollback(t);throw e;}
  });
 }
+export async function assertCommercialInvoiceOwner(input:{actorUid:string;invoiceId:string;firebaseIdToken?:string}){
+ return firebaseIdTokenContext.run(input.firebaseIdToken||'',async()=>{
+  if(!RE.test(input.invoiceId))throw new Error('Invalid commercial invoice identifier');
+  const t=await begin();try{
+   const [actor,invoice]=await Promise.all([readTx(nameOf('users',input.actorUid),t),readTx(nameOf('invoices',input.invoiceId),t)]);
+   if(!actor||actor.role!=='employer')throw new Error('Only an employer can reconcile its commercial invoice');
+   if(!invoice)throw new Error('Commercial invoice reservation was not found');
+   if(invoice.ownerUid!==input.actorUid)throw new Error('Employer is not authorized to reconcile this invoice');
+   await rollback(t);return {invoiceId:invoice.id,status:invoice.status};
+  }catch(e){await rollback(t);throw e;}
+ });
+}
+
 export async function reconcileCommercialOrder(input:{actorUid:string;invoiceId:string;providerOrder:{id:string;amount:number;currency:string;receipt:string;status:string;amountPaid:number;notes:Record<string,string>};firebaseIdToken?:string}){
  return firebaseIdTokenContext.run(input.firebaseIdToken||'',async()=>{
   if(!RE.test(input.invoiceId)||!/^order_[A-Za-z0-9]+$/.test(input.providerOrder.id))throw new Error('Invalid payment reconciliation identifier');
   const order=input.providerOrder;
   if(!Number.isSafeInteger(order.amount)||order.amount<=0||!Number.isSafeInteger(order.amountPaid)||order.amountPaid<0||order.amountPaid>order.amount)throw new Error('Provider order amount is invalid');
   if(!/^[A-Z]{3}$/.test(String(order.currency||'').toUpperCase()))throw new Error('Provider order currency is invalid');
-  if(!['created','attempted','paid','expired'].includes(order.status))throw new Error('Provider order status cannot be reconciled');
+  if(!['created','attempted','paid'].includes(order.status))throw new Error('Provider order status cannot be reconciled');
   const t=await begin();try{
    const [actor,invoice]=await Promise.all([readTx(nameOf('users',input.actorUid),t),readTx(nameOf('invoices',input.invoiceId),t)]);
    if(!actor||actor.role!=='employer')throw new Error('Only an employer can reconcile its commercial invoice');
