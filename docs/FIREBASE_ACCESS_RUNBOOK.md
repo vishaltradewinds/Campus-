@@ -24,10 +24,10 @@ From the repository root:
 npm ci
 npm install --no-save @firebase/rules-unit-testing@5.0.2
 npm install --global firebase-tools
-firebase emulators:exec --only auth,firestore "npm run test:firestore"
+firebase emulators:exec --project nexustalent-rules-test --only auth,firestore "npm run test:firestore"
 ```
 
-The production-gate workflow runs the same Auth/Firestore emulator test command. Current checked-in workflow evidence is recorded in the PR and GitHub Actions run. Emulator tests use synthetic data and do not verify production IAM, deployed rules, indexes, quotas, billing or availability.
+The production-gate workflow runs the same Auth/Firestore emulator test command with the explicit test-only project ID `nexustalent-rules-test`. The Firebase CLI project ID is deliberately not the configured application project (`quadratic-button-s8gvj`), so the rules test job cannot silently select the app project through a default project alias. The emulator ports are explicitly set in `firebase.json` (Auth `9099`, Firestore `8080`). Current checked-in workflow evidence is recorded in the PR and GitHub Actions run. Emulator tests use synthetic data and do not verify production IAM, deployed rules, indexes, quotas, billing or availability.
 
 Use a demo project ID for manual emulator work where practical. Do not point un-emulated services at a real project: the Firebase CLI warns that services not emulated can still communicate with live resources.
 
