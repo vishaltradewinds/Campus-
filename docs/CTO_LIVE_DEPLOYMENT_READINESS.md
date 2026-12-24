@@ -218,3 +218,18 @@ A green build, successful emulator test, open pull request, or code implementati
 - Commits: `31835970ddd275a28a102430e2851678022c8e80`, `7c1115ef0adcc7f96f3144fbb158b200a47feb04`, `221cbfc20345a17421eae4f7406075844f02ff0b`.
 - No payment credentials, provider dashboard settings, live payment calls, or commercial activation were changed. Refunds, partial refunds, disputes, chargebacks, settlement reconciliation and stuck-order recovery remain unimplemented release gates; they require a separately designed and reviewed ledger/reconciliation workflow.
 - Tests/build/emulator/browser validation intentionally deferred by owner instruction. These changes are engineering work, not acceptance evidence.
+
+
+## 24 Dec 2026 — Controlled Razorpay order reconciliation (engineering-only; tests deferred)
+
+- Added `POST /api/commercial/razorpay/reconcile`, protected by Firebase authentication, the existing request rate limiter, and an employer-owner check performed before any provider request.
+- The caller supplies the reserved invoice ID and the exact Razorpay order ID obtained from the merchant's provider records. The server performs only the documented `GET /v1/orders/:id` lookup; it does not create, update, capture, cancel, refund or otherwise mutate a provider order.
+- Reconciliation checks the provider order ID, unique receipt, invoice note, employer UID note, campaign note, amount, currency and supported order status against the existing `creating_order` invoice reservation. Conflicting or already-bound orders fail closed.
+- A successful match transactionally binds the existing invoice to the provider order, records the provider order status/amount-paid observation, creates an immutable billing audit event, and restores the pending campaign-charge linkage. Replays for the same order are idempotent; a different order cannot replace an existing binding.
+- Provider order status `paid` does **not** mark the invoice paid or create a payment record. The invoice remains subject to the signed payment webhook path, which validates payment ID, order ID, amount and currency before applying the paid transition. This avoids treating an order-level status snapshot as a substitute for payment-level evidence.
+- The lookup requires existing Razorpay credentials and is not a free provider entitlement; no API calls were made in this engineering pass. Reconciliation remains unavailable until the owner configures approved credentials and confirms the correct test/live environment. No credentials or provider settings were changed.
+- The caller must obtain the exact order ID from merchant records when the original POST outcome was ambiguous. No undocumented receipt-search endpoint or automatic second order creation is assumed.
+- Official API reference for the read-only lookup: Razorpay `GET /v1/orders/:id` (<https://razorpay.com/docs/api/orders/fetch-with-id/>).
+- Commits: `53f1da0ecbbf9d912f4292518457062b32575d20`, `4b19c1cdd40509fffd9bef19cc8a4d296e50f696`, with owner-precheck hardening in the follow-up source commits.
+- Per owner instruction, tests, builds, emulator, browser and deployment validation remain deferred. Exact-head acceptance is OPEN.
+
