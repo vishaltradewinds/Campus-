@@ -55,6 +55,8 @@ export type TrustedProfileMutationAction =
   | 'UPDATE_STUDENT_PLATFORM_VERIFICATION'
   | 'REGISTER_INDEPENDENT_CANDIDATE'
   | 'PROVISION_USER_ROLE'
+  | 'REQUEST_SUPER_ADMIN_ROLE_CHANGE'
+  | 'APPROVE_SUPER_ADMIN_ROLE_CHANGE'
   | 'REVIEW_CAREER_EVIDENCE'
   | 'DISPUTE_CAREER_EVIDENCE'
   | 'RESOLVE_CAREER_EVIDENCE_DISPUTE';
@@ -126,6 +128,36 @@ export async function executeTrustedProfileMutation(input:TrustedProfileMutation
      const d=p.candidateData||{}; if(!d.name||!d.email||!d.program||!d.branch||!d.independentCredentials)throw new Error('Required independent candidate data is missing');
      const student={...d,id,name:String(d.name),email:String(d.email),candidateType:'independent_direct',isEmpanelledCampus:false,institutionId:'inst-independent',institutionName:d.independentCredentials.collegeName?`${d.independentCredentials.collegeName} (Direct)`:'Direct Independent Candidate',institutionCode:'DIRECT-IND',institutionVerificationStatus:'not_applicable',platformVerificationStatus:'pending',verificationNotes:`Direct candidate submission on ${now.slice(0,10)}. Pending Platform Admin credential review.`,independentCredentials:{...d.independentCredentials,submissionDate:now.slice(0,10)},availability:'actively_seeking',placementStatus:'unplaced',globalDataPrivacy:{allowUnsolicitedPings:true,anonymizeProfileUntilConsent:false,shareVerifiedBadgesGlobally:true,autoDeclineBelowMinSalary:false}};
      writes.push({name:nameOf('students',id),data:student}); ids.push(id); break;
+    }
+    case 'REQUEST_SUPER_ADMIN_ROLE_CHANGE':{
+     admin();
+     const targetUid=String(p.targetUid||''),targetRole=String(p.targetRole||'');
+     if(!targetUid||targetUid===input.actorUid)throw new Error('A different target user is required');
+     if(!['employer','institution','student','simulation','super_admin'].includes(targetRole))throw new Error('Invalid target role');
+     const target=await must('users',targetUid);
+     if(target.role===targetRole)throw new Error('Target already has the requested role');
+     const requestId=hash(`super-admin-role-change:${input.requestId}:${input.actorUid}`);
+     const requestName=nameOf('adminRoleChangeRequests',requestId);
+     if(await read(requestName.split('/').slice(-2,-1)[0],requestId))throw new Error('Role change request already exists');
+     const expiresAt=new Date(Date.now()+24*60*60*1000).toISOString();
+     writes.push({name:requestName,data:{id:requestId,targetUid,targetRole,previousRole:String(target.role||''),requestedBy:input.actorUid,status:'pending',requestedAt:now,expiresAt,requestAuditId:aid}});
+     ids.push(requestId,targetUid);break;
+    }
+    case 'APPROVE_SUPER_ADMIN_ROLE_CHANGE':{
+     admin();
+     const requestId=String(p.changeRequestId||'');
+     if(!/^[a-f0-9]{64}$/.test(requestId))throw new Error('A valid role change request ID is required');
+     const request=await must('adminRoleChangeRequests',requestId);
+     if(request.status!=='pending')throw new Error('Role change request is no longer pending');
+     if(request.requestedBy===input.actorUid)throw new Error('A different super-admin must approve this request');
+     if(request.targetUid===input.actorUid)throw new Error('Approver cannot be the target account');
+     if(!request.expiresAt||new Date(request.expiresAt).getTime()<=Date.now())throw new Error('Role change request has expired');
+     const target=await must('users',String(request.targetUid));
+     if(String(target.role||'')!==String(request.previousRole||''))throw new Error('Target role changed after this request was submitted');
+     if(!['employer','institution','student','simulation','super_admin'].includes(request.targetRole)||request.targetRole===target.role)throw new Error('Requested target role is no longer valid');
+     writes.push({name:nameOf('users',request.targetUid),data:{...target,role:request.targetRole,updatedAt:now,roleChangedBy:input.actorUid,roleChangeRequestId:requestId}});
+     writes.push({name:nameOf('adminRoleChangeRequests',requestId),data:{...request,status:'approved',approvedBy:input.actorUid,approvedAt:now}});
+     ids.push(requestId,String(request.targetUid));break;
     }
     case 'PROVISION_USER_ROLE':{
      admin(); const id=String(p.targetUid||''); if(!id)throw new Error('Target user is required'); if(id===input.actorUid)throw new Error('Administrators cannot change their own role'); const target=await must('users',id); if(!['employer','institution','student','simulation'].includes(p.targetRole))throw new Error('Super-admin role changes require a separate dual-control workflow'); if(target.role==='super_admin')throw new Error('Existing super-admin accounts cannot be modified through single-actor role provisioning');
