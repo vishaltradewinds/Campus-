@@ -285,7 +285,7 @@ export async function recordRazorpayWebhook(input:{eventId:string;eventType:stri
   const nextStatus=input.eventType==='payment.captured'||input.eventType==='order.paid'?'paid':input.eventType==='payment.failed'?'payment_failed':input.eventType==='payment.authorized'?'authorized':null;
   const currentStatus=String(invoice.status||'issued');
   const canAdvance=nextStatus==='paid'
-    ? currentStatus!=='refunded'
+    ? ['issued','authorized','payment_failed'].includes(currentStatus)
     : nextStatus==='authorized'
       ? currentStatus==='issued'||currentStatus==='payment_failed'
       : nextStatus==='payment_failed'
