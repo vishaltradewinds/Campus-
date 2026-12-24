@@ -617,7 +617,7 @@ test('re-provisioning refreshes an existing candidate projection after consent s
       name: 'Candidate', institutionId: 'inst-1', program: 'B.Tech', email: 'candidate@example.com',
       campaignConsents: { 'camp-refresh': { status: 'approved', employerId: 'emp-1', updatedAt: 'consent-v2', academicDataShared: false, skillBenchmarksShared: false, projectReposShared: false, contactInfoShared: false } },
     },
-    'candidateProfiles/existing-profile': { studentId: 'stu-refresh', employerId: 'emp-1', campaignId: 'camp-refresh', projectionVersion: 2 },
+    'candidateProfiles/11cc839f869488b9411d888e05565f91b9069ebe4c1ca727fbbcf9f589738f7e': { studentId: 'stu-refresh', employerId: 'emp-1', campaignId: 'camp-refresh', projectionVersion: 2 },
   });
   await backend.provisionCandidateProjection({ actorUid: 'emp-1', campaignId: 'camp-refresh', studentId: 'stu-refresh', requestId: 'projection-refresh-1' });
   const commit = calls.find(call => call.url.includes(':commit'));
