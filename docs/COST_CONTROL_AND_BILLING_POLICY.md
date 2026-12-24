@@ -155,3 +155,15 @@ Do not paste secret values, payment-card details, service-account JSON, or API t
 **No-surprise-billing policy documented; provider billing-state verification remains OPEN. Production remains HOLD.**
 
 A ₹0 architecture can trade availability for spend certainty. If a free quota is exhausted, the affected service may pause. Any move from that model to paid, always-on production infrastructure requires a separate explicit budget approval.
+
+
+## 10. Follow-up read-only Render usage inspection (24 Dec 2026)
+
+Using the connected Render metrics interface, bandwidth observations were queried from 24 Nov 2026 through the current query time for the two NexusTalent services:
+- `nexustalent-zero-cost-v2`: 34 returned bandwidth datapoints totaling approximately **2.509 MB**; latest returned datapoint was 19 Dec 2026 11:00 UTC.
+- `nexustalent-zero-cost`: no bandwidth datapoints returned in the queried window.
+- HTTP request-count and instance-count series returned no datapoints for either service. Render service event history returned no events on the first page.
+
+These are metrics observations, **not invoices, complete billing usage, or proof of zero cost**. The first service's metric series did not contain data through the query date, and the second service's empty series does not prove the service was never used. Workspace-level build minutes, bandwidth totals, free instance-hour consumption, payment method, spend limit, invoice ledger and any charges remain unverified.
+
+No service was suspended, deleted, reconfigured or redeployed.
