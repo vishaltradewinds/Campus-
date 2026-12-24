@@ -7,6 +7,8 @@ service cloud.firestore {
     // Current server-managed role is authoritative; Firebase custom claims may be stale.
     function hasRole(role) { return isAuthenticated() && getUserRole() == role; }
     function isSuperAdmin() { return isAuthenticated() && getUserRole() == 'super_admin'; }
+    function isVerifiedEmployer() { return hasRole('employer') && get(/databases/$(database)/documents/employers/$(request.auth.uid)).data.verificationStatus == 'verified'; }
+    function isEmpanelledInstitution() { return hasRole('institution') && get(/databases/$(database)/documents/institutions/$(request.auth.uid)).data.empanelmentStatus == 'empanelled'; }
     function changedKeys() { return request.resource.data.diff(resource.data).affectedKeys(); }
 
     match /users/{userId} {
@@ -121,7 +123,7 @@ service cloud.firestore {
         && profile.consentScope.contactInfoShared == (consent.get('contactInfoShared', false) == true);
     }
     match /candidateProfiles/{profileId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid && projectionMatchesCurrentConsent(resource.data)) || (hasRole('student') && resource.data.studentId == request.auth.uid);
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid && projectionMatchesCurrentConsent(resource.data)) || (hasRole('student') && resource.data.studentId == request.auth.uid);
       allow create, update, delete: if false;
     }
     match /auditEvents/{eventId} {
@@ -137,11 +139,11 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /calls/{callId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (hasRole('institution') && resource.data.institutionId == request.auth.uid);
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid) || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid);
       allow create, update, delete: if false;
     }
     match /opportunities/{opportunityId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid && resource.data.consentGranted == true) || (hasRole('student') && resource.data.studentId == request.auth.uid) || (hasRole('institution') && resource.data.institutionId == request.auth.uid);
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid && resource.data.consentGranted == true) || (hasRole('student') && resource.data.studentId == request.auth.uid) || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid);
       allow create, update, delete: if false;
     }
     // Billing records are server-owned; browser clients are read-only and tenant-scoped.
