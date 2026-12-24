@@ -253,6 +253,36 @@ export async function createCommercialInvoice(input:{actorUid:string;requestId:s
   }catch(e){await rollback(t);throw e;}
  });
 }
+export async function reconcileCommercialOrder(input:{actorUid:string;invoiceId:string;providerOrder:{id:string;amount:number;currency:string;receipt:string;status:string;amountPaid:number;notes:Record<string,string>};firebaseIdToken?:string}){
+ return firebaseIdTokenContext.run(input.firebaseIdToken||'',async()=>{
+  if(!RE.test(input.invoiceId)||!/^order_[A-Za-z0-9]+$/.test(input.providerOrder.id))throw new Error('Invalid payment reconciliation identifier');
+  const order=input.providerOrder;
+  if(!Number.isSafeInteger(order.amount)||order.amount<=0||!Number.isSafeInteger(order.amountPaid)||order.amountPaid<0||order.amountPaid>order.amount)throw new Error('Provider order amount is invalid');
+  if(!/^[A-Z]{3}$/.test(String(order.currency||'').toUpperCase()))throw new Error('Provider order currency is invalid');
+  if(!['created','attempted','paid','expired'].includes(order.status))throw new Error('Provider order status cannot be reconciled');
+  const t=await begin();try{
+   const [actor,invoice]=await Promise.all([readTx(nameOf('users',input.actorUid),t),readTx(nameOf('invoices',input.invoiceId),t)]);
+   if(!actor||actor.role!=='employer')throw new Error('Only an employer can reconcile its commercial invoice');
+   if(!invoice)throw new Error('Commercial invoice reservation was not found');
+   if(invoice.ownerUid!==input.actorUid)throw new Error('Employer is not authorized to reconcile this invoice');
+   if(order.receipt!==input.invoiceId.slice(0,40)||order.notes?.invoiceId!==input.invoiceId||order.notes?.ownerUid!==input.actorUid||String(order.notes?.campaignId||'')!==String(invoice.campaignId||''))throw new Error('Provider order receipt or ownership notes do not match the reserved invoice');
+   if(order.amount!==invoice.amountMinor||String(order.currency).toUpperCase()!==String(invoice.currency||'').toUpperCase())throw new Error('Provider order amount or currency does not match the reserved invoice');
+   if(invoice.providerOrderId){
+    if(invoice.providerOrderId!==order.id)throw new Error('Commercial invoice is already linked to another provider order');
+    await rollback(t);return {invoiceId:invoice.id,providerOrderId:order.id,providerOrderStatus:order.status,replayed:true,statusApplied:false};
+   }
+   if(invoice.status!=='creating_order')throw new Error('Commercial invoice cannot be reconciled from its current state');
+   const now=new Date().toISOString(),eventId=hash(`razorpay-order-reconciled:${invoice.id}:${order.id}`);
+   const updated={...invoice,providerOrderId:order.id,status:'issued',providerOrderStatus:order.status,providerOrderAmountPaid:order.amountPaid,orderCreatedAt:now,reconciledAt:now};
+   const event={id:eventId,eventId,ownerUid:invoice.ownerUid,type:'invoice_order_reconciled',invoiceId:invoice.id,provider:'razorpay',providerOrderId:order.id,providerOrderStatus:order.status,amountMinor:order.amount,currency:String(order.currency).toUpperCase(),timestamp:now,immutable:true};
+   const writes:any[]=[{name:nameOf('invoices',invoice.id),data:updated},{name:nameOf('billingEvents',eventId),data:event}];
+   if(invoice.campaignId)writes.push({name:nameOf('campaignCharges',invoice.id),data:{id:invoice.id,invoiceId:invoice.id,campaignId:invoice.campaignId,employerId:invoice.ownerUid,amountMinor:invoice.amountMinor,currency:invoice.currency,status:'pending',provider:'razorpay',providerOrderId:order.id,createdAt:now}});
+   await commit(t,writes);
+   return {invoiceId:invoice.id,providerOrderId:order.id,providerOrderStatus:order.status,replayed:false,statusApplied:false,awaitingPaymentWebhook:order.status==='paid'};
+  }catch(e){await rollback(t);throw e;}
+ });
+}
+
 async function findInvoiceByProviderOrderId(orderId:string, transaction:string){
  const rows=await request<Array<{document?:Doc}>>(`${BASE}:runQuery`,{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'invoices'}],where:{fieldFilter:{field:{fieldPath:'providerOrderId'},op:'EQUAL',value:{stringValue:orderId}}},limit:2},transaction})});
  const matches=(rows||[]).map(row=>row.document).filter(Boolean) as Doc[];
