@@ -19,7 +19,7 @@ const PORT = Number(process.env.PORT || 3000);
 const trustProxyHops=Number(process.env.TRUST_PROXY_HOPS??"0");
 if(!Number.isInteger(trustProxyHops)||trustProxyHops<0||trustProxyHops>5)throw new Error("TRUST_PROXY_HOPS must be an integer from 0 to 5");
 const expectedRateLimitInstancesRaw=process.env.RATE_LIMIT_EXPECTED_INSTANCES;
-if(process.env.NODE_ENV==="production"&&(!expectedRateLimitInstancesRaw||!/^[1-9]\\d*$/.test(expectedRateLimitInstancesRaw)))throw new Error("RATE_LIMIT_EXPECTED_INSTANCES must be explicitly set in production");
+if(process.env.NODE_ENV==="production"&&(!expectedRateLimitInstancesRaw||!/^[1-9]\d*$/.test(expectedRateLimitInstancesRaw)))throw new Error("RATE_LIMIT_EXPECTED_INSTANCES must be explicitly set in production");
 const expectedRateLimitInstances=Number(expectedRateLimitInstancesRaw??"1");
 if(!Number.isSafeInteger(expectedRateLimitInstances)||expectedRateLimitInstances!==1)throw new Error("Process-local rate limiting supports exactly one application instance; configure an approved shared limiter before scaling");
 app.set("trust proxy",trustProxyHops);
