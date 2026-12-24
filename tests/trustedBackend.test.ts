@@ -654,4 +654,6 @@ test('evidence claims are excluded unless their matching consent scope is enable
   assert.equal(fields.verifiedEvidence.arrayValue.values.length, 0);
   assert.equal(fields.verifiedSkills, undefined);
   assert.equal(fields.projects, undefined);
+  assert.equal(fields.institutionId, undefined);
+  assert.equal(fields.institutionName, undefined);
 });
