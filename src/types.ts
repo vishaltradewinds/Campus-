@@ -148,6 +148,7 @@ export interface StudentCareerPassport {
   graduationYear: number;
   cgpa: number;
   skills: VerifiedSkill[];
+  selfDeclaredSkills?: string[];
   projects: StudentProject[];
   internships: StudentInternship[];
   assessments: StudentAssessmentScore[];
