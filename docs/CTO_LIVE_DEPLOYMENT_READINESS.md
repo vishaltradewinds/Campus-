@@ -33,6 +33,11 @@ These are stacked candidate changes. Do not merge PR #41 or #43 independently of
 
 **Not yet implemented:** refund lifecycle, partial refunds, chargeback/dispute handling, settlement reconciliation and automated stuck-reservation recovery. These remain release blockers for commercial live use.
 
+### Dependency audit follow-up
+- The first PR #43 CI attempt passed typecheck and the matching/trusted-backend/commercial regression suites, then failed the high-severity dependency audit because Recharts resolved `es-toolkit@1.51.0`.
+- The candidate pins `es-toolkit@1.53.1` (the first fixed release identified for GHSA-mc5p-3gj7) in the root override and lockfile.
+- Re-run `npm ci` and the full audit on the exact latest PR #43 head; do not mark the audit gate passed until CI confirms it.
+
 ### Firestore server identity
 - Trusted Firestore writes now obtain Google Cloud access tokens through `google-auth-library` / Application Default Credentials.
 - Optional `GOOGLE_SERVICE_ACCOUNT_JSON` is for a dedicated least-privilege service account where the host has no native workload identity.
