@@ -757,4 +757,6 @@ test('institution empanelment updates the curated public projection without cont
   assert.equal(publicWrite.update.fields.empanelmentStatus.stringValue, 'empanelled');
   assert.equal(publicWrite.update.fields.placementOfficerEmail, undefined);
   assert.equal(publicWrite.update.fields.placementOfficerPhone, undefined);
+  assert.equal(publicWrite.update.fields.accreditation, undefined);
+  assert.equal(publicWrite.update.fields.specializations, undefined);
 });
