@@ -34,7 +34,7 @@ Product freeze means new changes must be deliberate, versioned, and checked agai
 Never commit real secrets, service-account keys, or production credentials.
 
 ## Firebase security
-`firestore.rules` provides role- and ownership-based access control. Student private records are not directly readable by employers. Employer candidate views should use consent-scoped candidate projections rather than exposing the complete student passport.
+`firestore.rules` provides role- and ownership-based access control. Trusted server-side Firestore writes use Google Cloud Application Default Credentials / workload identity (or a dedicated least-privilege `GOOGLE_SERVICE_ACCOUNT_JSON` secret where the host has no native workload identity). End-user Firebase ID tokens are used only to authenticate the actor and must never be used as the server's Firestore privilege. Student private records are not directly readable by employers. Employer candidate views should use consent-scoped candidate projections rather than exposing the complete student passport.
 
 Before production, validate the rules with the Firebase Emulator and automated allow/deny tests, including cross-tenant access attempts and consent revocation.
 
