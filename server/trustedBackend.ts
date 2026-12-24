@@ -213,29 +213,41 @@ export async function createCommercialInvoice(input:{actorUid:string;requestId:s
  });
 }
 
+async function findInvoiceByProviderOrderId(orderId:string, transaction:string){
+ const rows=await request<Array<{document?:Doc}>>(`${BASE}:runQuery`,{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'invoices'}],where:{fieldFilter:{field:{fieldPath:'providerOrderId'},op:'EQUAL',value:{stringValue:orderId}}},limit:2},transaction})});
+ const matches=(rows||[]).map(row=>row.document).filter(Boolean) as Doc[];
+ if(matches.length>1)throw new Error('Multiple invoices are linked to the same payment order');
+ return matches.length?fromDoc(matches[0]):null;
+}
+
 export async function recordRazorpayWebhook(input:{eventId:string;eventType:string;orderId?:string;paymentId?:string;invoiceId?:string;status:string;amountMinor?:number;currency?:string}){
  const t=await begin(); try{
   if(!input.eventId||input.eventId.length>200)throw new Error('Invalid webhook event identifier');
+  if(!input.orderId)throw new Error('Payment webhook is missing its provider order identifier');
   const existing=await readTx(nameOf('billingEvents',input.eventId),t); if(existing){await rollback(t);return {replayed:true};}
+  const invoice=input.invoiceId?await readTx(nameOf('invoices',input.invoiceId),t):await findInvoiceByProviderOrderId(input.orderId,t);
+  if(!invoice)throw new Error('Invoice for payment order was not found');
+  if(invoice.providerOrderId!==input.orderId)throw new Error('Payment order does not match the invoice');
+  if(!Number.isInteger(input.amountMinor)||input.amountMinor!==invoice.amountMinor)throw new Error('Payment amount does not match the invoice');
+  if(String(input.currency||'').toUpperCase()!==String(invoice.currency||'').toUpperCase())throw new Error('Payment currency does not match the invoice');
   const now=new Date().toISOString();
-  let ownerUid:string|undefined; let invoice:any=null;
-  if(input.invoiceId) invoice=await readTx(nameOf('invoices',input.invoiceId),t);
-  if(invoice) ownerUid=invoice.ownerUid;
-  if(!invoice&&input.orderId){
-    // Provider order IDs are stored on invoices; webhook remains immutable even when
-    // the invoice lookup is unavailable, and reconciliation can resolve it later.
-  }
-  const event={id:input.eventId,eventId:input.eventId,ownerUid:ownerUid||'',type:input.eventType,provider:'razorpay',orderId:input.orderId||'',paymentId:input.paymentId||'',invoiceId:input.invoiceId||'',status:input.status,amountMinor:Number.isInteger(input.amountMinor)?input.amountMinor:0,currency:input.currency||'INR',timestamp:now,immutable:true};
+  const event={id:input.eventId,eventId:input.eventId,ownerUid:invoice.ownerUid,type:input.eventType,provider:'razorpay',orderId:input.orderId,paymentId:input.paymentId||'',invoiceId:invoice.id,status:input.status,amountMinor:input.amountMinor,currency:String(input.currency).toUpperCase(),timestamp:now,immutable:true};
   const writes:any[]=[{name:nameOf('billingEvents',input.eventId),data:event}];
-  if(invoice){
-    const nextStatus=input.status==='captured'?'paid':input.status==='failed'?'payment_failed':input.status==='refunded'?'refunded':invoice.status;
+  const nextStatus=input.eventType==='payment.captured'||input.eventType==='order.paid'?'paid':input.eventType==='payment.failed'?'payment_failed':input.eventType==='payment.authorized'?'authorized':null;
+  const currentStatus=String(invoice.status||'issued');
+  const canAdvance=nextStatus==='paid'
+    ? currentStatus!=='refunded'
+    : nextStatus==='authorized'||nextStatus==='payment_failed'
+      ? currentStatus==='issued'||currentStatus==='authorized'
+      : false;
+  if(nextStatus&&canAdvance){
     writes.push({name:nameOf('invoices',invoice.id),data:{...invoice,status:nextStatus,lastPaymentId:input.paymentId||invoice.lastPaymentId,lastProviderEventId:input.eventId,updatedAt:now}});
     if(invoice.campaignId) {
       const charge=await readTx(nameOf('campaignCharges',invoice.id),t);
       if(charge) writes.push({name:nameOf('campaignCharges',invoice.id),data:{...charge,status:nextStatus,updatedAt:now,lastProviderEventId:input.eventId}});
     }
   }
-  await commit(t,writes); return {replayed:false};
+  await commit(t,writes); return {replayed:false,statusApplied:!!nextStatus&&canAdvance};
  }catch(e){await rollback(t);throw e;}
 }
 
