@@ -160,3 +160,13 @@ A green build, successful emulator test, open pull request, or code implementati
 4. Measure Firestore read/write usage using synthetic role accounts.
 5. Verify Firebase and Render billing account settings directly.
 6. Keep production HOLD until independent security, privacy, operational, billing and rollback gates are accepted.
+
+
+## 24 Dec 2026 — Career Evidence cursor pagination
+
+- Student Career Passport history now uses a realtime first page of 50 records, ordered by `submittedAt DESC, document ID DESC`, with explicit cursor-based “Load older evidence” pages of 50.
+- Admin Career Passport review queue uses the same stable ordering and page size, constrained to `submitted` and `under_review` records. Reviewed/closed records are removed from the local queue; later first-page snapshots preserve only still-active older queue items.
+- `firestore.indexes.json` defines the two required composite indexes (student ID + submission time; status + submission time), including the document-ID tie-breaker. `firebase.json` now registers the index file.
+- Emulator regression coverage exercises 123 student records across 50/50/23 pages, cursor exhaustion, duplicate-free results, stable timestamp/document-ID order, and the admin status-in query across pages.
+- A first emulator attempt exposed shared test-fixture contamination in the admin test; the fixture now clears Firestore before seeding. The subsequent emulator run is pending/processing on an earlier intermediate PR head; do not mark the current head as CI-passed until a run validates its exact SHA.
+- These are source and emulator changes only. Composite indexes have **not** been deployed to Firebase; real-project index readiness, Firestore usage, Spark/billing state and free-database eligibility remain unverified. Production remains HOLD.
