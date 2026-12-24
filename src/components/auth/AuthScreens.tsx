@@ -174,9 +174,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({ initialIsLogin = true,
         type: collegeType,
         state: collegeState,
         city: collegeCity,
-        empanelmentStatus: 'pending_empanelment',
-        accreditation: naacRating,
-        specializations: []
+        empanelmentStatus: 'pending_empanelment'
       }, { merge: true });
     } else if (userRole === 'student') {
       const selectedInst = institutions.find(i => i.id === selectedInstitutionId);
