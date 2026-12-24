@@ -16,25 +16,35 @@ dotenv.config();
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
-const trustProxyHops=Number(process.env.TRUST_PROXY_HOPS??"1");
+const trustProxyHops=Number(process.env.TRUST_PROXY_HOPS??"0");
 if(!Number.isInteger(trustProxyHops)||trustProxyHops<0||trustProxyHops>5)throw new Error("TRUST_PROXY_HOPS must be an integer from 0 to 5");
+const expectedRateLimitInstancesRaw=process.env.RATE_LIMIT_EXPECTED_INSTANCES;
+if(process.env.NODE_ENV==="production"&&(!expectedRateLimitInstancesRaw||!/^[1-9]\\d*$/.test(expectedRateLimitInstancesRaw)))throw new Error("RATE_LIMIT_EXPECTED_INSTANCES must be explicitly set in production");
+const expectedRateLimitInstances=Number(expectedRateLimitInstancesRaw??"1");
+if(!Number.isSafeInteger(expectedRateLimitInstances)||expectedRateLimitInstances!==1)throw new Error("Process-local rate limiting supports exactly one application instance; configure an approved shared limiter before scaling");
 app.set("trust proxy",trustProxyHops);
 app.disable("x-powered-by");
 app.use(applyBaselineSecurityHeaders);
 app.use(express.json({ limit: "64kb", verify: (req, _res, buf) => { (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf); } }));
 const rateWindowMs = 60_000;
 const rateLimitMax = 20;
+const RATE_BUCKETS_MAX_ENTRIES=10_000;
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 function takeBoundedRateLimit(buckets:Map<string,{count:number;resetAt:number}>,key:string,now:number,windowMs:number,maxRequests:number):boolean{
  const current=buckets.get(key);
  if(current&&current.resetAt>now){current.count+=1;return current.count<=maxRequests;}
- if(buckets.size>=10_000){
+ if(current)buckets.delete(key);
+ if(buckets.size>=RATE_BUCKETS_MAX_ENTRIES){
   for(const [bucketKey,bucket] of buckets)if(bucket.resetAt<=now)buckets.delete(bucketKey);
-  if(buckets.size>=10_000){const oldest=buckets.keys().next();if(!oldest.done)buckets.delete(oldest.value);}
+  if(buckets.size>=RATE_BUCKETS_MAX_ENTRIES)return false;
  }
  buckets.set(key,{count:1,resetAt:now+windowMs});return true;
 }
-function rateLimit(req: express.Request, res: express.Response, next: express.NextFunction) { const allowed=takeBoundedRateLimit(rateBuckets,`${req.ip}:${req.path}`,Date.now(),rateWindowMs,rateLimitMax); if(!allowed)return res.status(429).json({error:"Too many requests. Try again later."}); return next(); }
+function rateLimitKey(req:express.Request,suffix:string){
+ const route=typeof req.route?.path==="string"?req.route.path:req.path.slice(0,256);
+ return createHash("sha256").update(`${req.ip}: ${route}: ${suffix}`).digest("hex");
+}
+function rateLimit(req: express.Request, res: express.Response, next: express.NextFunction) { const allowed=takeBoundedRateLimit(rateBuckets,rateLimitKey(req,"api"),Date.now(),rateWindowMs,rateLimitMax); if(!allowed)return res.status(429).json({error:"Too many requests. Try again later."}); return next(); }
 interface VerifiedIdentity { uid: string; email?: string | null }
 const tokenCache = new Map<string, { identity: VerifiedIdentity; expiresAt: number }>();
 const TOKEN_CACHE_MAX_ENTRIES = 5_000;
@@ -102,7 +112,7 @@ const AI_MODE = resolveAiMode(process.env);
 const AI_ZERO_COST_ACK = process.env.AI_ZERO_COST_ACK === "true";
 const aiRateBuckets = new Map<string, { count: number; resetAt: number }>();
 function aiRateLimit(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const allowed=takeBoundedRateLimit(aiRateBuckets,`${req.ip}:ai`,Date.now(),rateWindowMs,5);
+  const allowed=takeBoundedRateLimit(aiRateBuckets,rateLimitKey(req,"ai"),Date.now(),rateWindowMs,5);
   if(!allowed)return res.status(429).json({error:"AI request limit reached. Try again later."});
   return next();
 }
