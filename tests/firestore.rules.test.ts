@@ -361,3 +361,21 @@ test('employers may create only pending public discovery projections', async () 
   }));
   await assertFails(updateDoc(doc(db, 'publicEmployers', 'employer-public-create'), { verificationStatus: 'verified', verified: true }));
 });
+
+
+test('unverified employers and non-empanelled institutions cannot read active opportunity records', async () => {
+  await seed({
+    'users/employer-unverified': { role: 'employer' },
+    'employers/employer-unverified': { verificationStatus: 'pending' },
+    'users/institution-pending': { role: 'institution' },
+    'institutions/institution-pending': { empanelmentStatus: 'pending_empanelment' },
+    'opportunities/opportunity-private': {
+      id: 'opportunity-private', employerId: 'employer-unverified', institutionId: 'institution-pending',
+      studentId: 'student-1', consentGranted: true,
+    },
+  });
+  const employer = await roleContext('employer-unverified', 'employer');
+  const institution = await roleContext('institution-pending', 'institution');
+  await assertFails(getDoc(doc(employer.firestore(), 'opportunities', 'opportunity-private')));
+  await assertFails(getDoc(doc(institution.firestore(), 'opportunities', 'opportunity-private')));
+});
