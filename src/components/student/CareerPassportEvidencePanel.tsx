@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, FileCheck2, LockKeyhole, ShieldCheck } from 'lucide-react';
-import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db } from '../../lib/firebase';
 import { executeTrustedProfileMutation } from '../../lib/trustedRecruitmentClient';
 import type { CareerPassportEvidence } from '../../types';
@@ -15,7 +15,7 @@ export function CareerPassportEvidencePanel({ studentId }: { studentId: string }
   useEffect(() => {
     if (!studentId) return;
     return onSnapshot(
-      query(collection(db, 'careerEvidence'), where('studentId', '==', studentId), orderBy('submittedAt', 'desc'), limit(100)),
+      query(collection(db, 'careerEvidence'), where('studentId', '==', studentId), limit(100)),
       snap => setEvidence(snap.docs.map(d => ({ id: d.id, ...d.data() } as CareerPassportEvidence))),
       () => setMessage('Evidence records could not be loaded.')
     );
@@ -76,7 +76,7 @@ export function CareerPassportEvidencePanel({ studentId }: { studentId: string }
       </div>
       {message && <div className="text-xs p-2 bg-slate-50 border border-slate-200" role="status">{message}</div>}
       <div className="space-y-2">
-        {evidence.length === 0 ? <div className="text-xs text-slate-500">No evidence submitted yet.</div> : <>{evidence.length === 100 && <div className="text-[11px] text-amber-700" role="status">Showing up to the 100 most recent evidence records. Older history requires a paginated history view.</div>}{evidence.map(item => {
+        {evidence.length === 0 ? <div className="text-xs text-slate-500">No evidence submitted yet.</div> : <>{evidence.length === 100 && <div className="text-[11px] text-amber-700" role="status">Showing up to 100 evidence records. Older history may be omitted until a paginated history view is added.</div>}{evidence.map(item => {
           const expired = !!item.expiresAt && new Date(item.expiresAt).getTime() <= Date.now();
           const effectiveStatus = expired && item.status === 'verified' ? 'expired' : item.status;
           return (
