@@ -1,20 +1,76 @@
-import React, { useEffect, useState } from 'react';
-import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
+import React, { useEffect, useRef, useState } from 'react';
+import { collection, documentId, getDocs, limit, onSnapshot, orderBy, query, startAfter, where, type QueryDocumentSnapshot, type DocumentData } from 'firebase/firestore';
 import { AlertTriangle, CheckCircle2, FileCheck2 } from 'lucide-react';
 import { db } from '../../lib/firebase';
 import { executeTrustedProfileMutation } from '../../lib/trustedRecruitmentClient';
 import type { CareerPassportEvidence } from '../../types';
 
+const PAGE_SIZE = 50;
+
 export function CareerEvidenceReviewPanel() {
   const [items, setItems] = useState<CareerPassportEvidence[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [message, setMessage] = useState('');
+  const cursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const loadedMoreRef = useRef(false);
 
-  useEffect(() => onSnapshot(
-    query(collection(db, 'careerEvidence'), where('status', 'in', ['submitted', 'under_review']), limit(100)),
-    snap => setItems(snap.docs.map(d => ({ id: d.id, ...d.data() } as CareerPassportEvidence)).sort((a,b) => String(b.submittedAt).localeCompare(String(a.submittedAt)))),
-    () => setMessage('Evidence review queue could not be loaded.')
-  ), []);
+  useEffect(() => {
+    cursorRef.current = null;
+    loadedMoreRef.current = false;
+    setItems([]);
+    setHasMore(false);
+    const firstPage = query(
+      collection(db, 'careerEvidence'),
+      where('status', 'in', ['submitted', 'under_review']),
+      orderBy('submittedAt', 'desc'),
+      orderBy(documentId(), 'desc'),
+      limit(PAGE_SIZE)
+    );
+    return onSnapshot(firstPage, snap => {
+      const page = snap.docs.map(d => ({ id: d.id, ...d.data() } as CareerPassportEvidence));
+      setItems(previous => {
+        if (!loadedMoreRef.current) return page;
+        const firstPageIds = new Set(snap.docs.map(d => d.id));
+        return [...page, ...previous.filter(item => !firstPageIds.has(item.id))];
+      });
+      if (!loadedMoreRef.current) {
+        cursorRef.current = snap.docs.at(-1) ?? null;
+        setHasMore(snap.size === PAGE_SIZE);
+      }
+    }, () => setMessage('Evidence review queue could not be loaded.'));
+  }, []);
+
+  const loadMore = async () => {
+    const cursor = cursorRef.current;
+    if (!cursor || loadingMore) return;
+    setLoadingMore(true);
+    setMessage('');
+    try {
+      const nextPage = query(
+        collection(db, 'careerEvidence'),
+        where('status', 'in', ['submitted', 'under_review']),
+        orderBy('submittedAt', 'desc'),
+        orderBy(documentId(), 'desc'),
+        startAfter(cursor),
+        limit(PAGE_SIZE)
+      );
+      const snap = await getDocs(nextPage);
+      const page = snap.docs.map(d => ({ id: d.id, ...d.data() } as CareerPassportEvidence));
+      setItems(previous => {
+        const known = new Set(previous.map(item => item.id));
+        return [...previous, ...page.filter(item => !known.has(item.id))];
+      });
+      loadedMoreRef.current = true;
+      cursorRef.current = snap.docs.at(-1) ?? cursor;
+      setHasMore(snap.size === PAGE_SIZE);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Older evidence could not be loaded.');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const review = async (item: CareerPassportEvidence, status: 'under_review' | 'verified' | 'rejected') => {
     let rejectionReason = '';
@@ -51,6 +107,7 @@ export function CareerEvidenceReviewPanel() {
           ))}
         </div>
       )}
+      {hasMore && <div className="flex justify-center"><button type="button" onClick={loadMore} disabled={loadingMore} className="px-4 py-2 border border-slate-300 text-xs font-bold uppercase disabled:opacity-50">{loadingMore ? 'Loading…' : 'Load older submissions'}</button></div>}
     </section>
   );
 }
