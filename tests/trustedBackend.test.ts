@@ -457,3 +457,79 @@ test('late payment failure cannot downgrade an already-paid invoice', async () =
   assert.equal(writes.some((write: any) => write.update?.name?.endsWith('/invoices/inv-3')), false);
   assert.equal(writes.some((write: any) => write.update?.name?.includes('/billingEvents/')), true);
 });
+
+
+test('commercial invoice reservation is deterministic and written before provider order creation', async () => {
+  const calls = installMock({
+    'users/emp-1': { role: 'employer' },
+    'campaigns/camp-pay': { employerId: 'emp-1' },
+  });
+  const result = await backend.reserveCommercialInvoice({
+    actorUid: 'emp-1', requestId: 'payment-request-001', invoiceId: 'inv-payment-001', ownerUid: 'emp-1',
+    amountMinor: 450000, currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay',
+  });
+  assert.equal(result.replayed, false);
+  assert.equal(result.status, 'creating_order');
+  const commit = calls.find(call => call.url.includes(':commit'));
+  assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  const invoice = writes.find((write: any) => write.update?.name?.endsWith('/invoices/inv-payment-001'));
+  assert.equal(invoice.update.fields.status.stringValue, 'creating_order');
+  assert.equal(invoice.update.fields.requestId.stringValue, 'payment-request-001');
+  assert.equal(invoice.update.fields.providerOrderId.stringValue, '');
+});
+
+test('commercial invoice reservation replay returns the existing provider order without another reservation', async () => {
+  const calls = installMock({
+    'users/emp-1': { role: 'employer' },
+    'campaigns/camp-pay': { employerId: 'emp-1' },
+    'invoices/inv-payment-002': {
+      id: 'inv-payment-002', ownerUid: 'emp-1', requestId: 'payment-request-002', amountMinor: 450000,
+      currency: 'INR', campaignId: 'camp-pay', status: 'issued', providerOrderId: 'order-existing',
+    },
+  });
+  const result = await backend.reserveCommercialInvoice({
+    actorUid: 'emp-1', requestId: 'payment-request-002', invoiceId: 'inv-payment-002', ownerUid: 'emp-1',
+    amountMinor: 450000, currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay',
+  });
+  assert.equal(result.replayed, true);
+  assert.equal(result.providerOrderId, 'order-existing');
+  assert.equal(calls.filter(call => call.url.includes(':commit')).length, 0);
+});
+
+test('commercial invoice finalization binds exactly one provider order to its reservation', async () => {
+  const calls = installMock({
+    'users/emp-1': { role: 'employer' },
+    'invoices/inv-payment-003': {
+      id: 'inv-payment-003', ownerUid: 'emp-1', requestId: 'payment-request-003', amountMinor: 450000,
+      currency: 'INR', campaignId: 'camp-pay', status: 'creating_order', providerOrderId: '',
+    },
+  });
+  const result = await backend.createCommercialInvoice({
+    actorUid: 'emp-1', requestId: 'payment-request-003', invoiceId: 'inv-payment-003', ownerUid: 'emp-1',
+    amountMinor: 450000, currency: 'INR', description: 'Hiring campaign', providerOrderId: 'order-new', campaignId: 'camp-pay',
+  });
+  assert.equal(result.replayed, false);
+  const commit = calls.find(call => call.url.includes(':commit'));
+  assert.ok(commit);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  const invoice = writes.find((write: any) => write.update?.name?.endsWith('/invoices/inv-payment-003'));
+  assert.equal(invoice.update.fields.providerOrderId.stringValue, 'order-new');
+  assert.equal(invoice.update.fields.status.stringValue, 'issued');
+  assert.ok(writes.some((write: any) => write.update?.name?.includes('/billingEvents/')));
+});
+
+test('commercial invoice reservation rejects reuse of an idempotency key with changed value', async () => {
+  installMock({
+    'users/emp-1': { role: 'employer' },
+    'campaigns/camp-pay': { employerId: 'emp-1' },
+    'invoices/inv-payment-004': {
+      id: 'inv-payment-004', ownerUid: 'emp-1', requestId: 'payment-request-004', amountMinor: 450000,
+      currency: 'INR', campaignId: 'camp-pay', status: 'issued', providerOrderId: 'order-004',
+    },
+  });
+  await assert.rejects(() => backend.reserveCommercialInvoice({
+    actorUid: 'emp-1', requestId: 'payment-request-004', invoiceId: 'inv-payment-004', ownerUid: 'emp-1',
+    amountMinor: 900000, currency: 'INR', description: 'Changed quote', campaignId: 'camp-pay',
+  }), /idempotency key conflicts/);
+});
