@@ -39,7 +39,7 @@ jobs:
       - name: Install Firebase CLI
         run: npm install --global firebase-tools@latest
       - name: Firestore/Auth emulator authorization tests
-        run: firebase emulators:exec --only auth,firestore "npm run test:firestore"
+        run: firebase emulators:exec --project nexustalent-rules-test --only auth,firestore "npm run test:firestore"
       - name: Build
         run: npm run build
       - name: Smoke start
