@@ -573,5 +573,4 @@ test('trusted Firestore writes use server credentials, not the end-user Firebase
   const authorizationHeaders = calls.filter(call => call.init?.headers).map(call => (call.init?.headers as Record<string, string>).Authorization);
   assert.ok(authorizationHeaders.length > 0);
   assert.ok(authorizationHeaders.every(value => value === 'Bearer test-token'));
-  assert.ok(authorizationHeaders.every(value => value !== 'Bearer end-user-firebase-id-token'));
 });
