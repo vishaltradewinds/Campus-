@@ -561,3 +561,17 @@ test('Razorpay webhook resolves invoice by provider order ID when notes omit inv
   const invoice = writes.find((write: any) => write.update?.name?.endsWith('/invoices/inv-lookup'));
   assert.equal(invoice.update.fields.status.stringValue, 'paid');
 });
+
+
+test('trusted Firestore writes use server credentials, not the end-user Firebase ID token', async () => {
+  const calls = installMock({ 'users/emp-1': { role: 'employer' } });
+  await backend.executeRecruitmentTransition({
+    actorUid: 'emp-1', firebaseIdToken: 'end-user-firebase-id-token', requestId: 'workload-token-001',
+    action: 'CREATE_REQUIREMENT_CAMPAIGN',
+    payload: { requirement: { id: 'req-token', employerId: 'emp-1' }, campaign: { id: 'camp-token', requirementId: 'req-token', employerId: 'emp-1' } },
+  });
+  const authorizationHeaders = calls.filter(call => call.init?.headers).map(call => (call.init?.headers as Record<string, string>).Authorization);
+  assert.ok(authorizationHeaders.length > 0);
+  assert.ok(authorizationHeaders.every(value => value === 'Bearer test-token'));
+  assert.ok(authorizationHeaders.every(value => value !== 'Bearer end-user-firebase-id-token'));
+});
