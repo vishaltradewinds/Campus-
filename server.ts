@@ -4,6 +4,7 @@ import path from "path";
 import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
 import { GoogleGenAI } from "@google/genai";
+import { isPaymentProcessingEnabled, resolveAiMode } from "./src/lib/costControls";
 import { quoteHiringCampaign } from "./src/lib/commercial";
 import { razorpayWebhookDigest, verifyRazorpayWebhookSignature } from "./src/lib/paymentSecurity";
 import { z } from "zod";
@@ -37,8 +38,7 @@ function rateLimit(req: express.Request, res: express.Response, next: express.Ne
 interface VerifiedIdentity { uid: string; email?: string | null }
 const tokenCache = new Map<string, { identity: VerifiedIdentity; expiresAt: number }>();
 async function verifyFirebaseIdToken(req: express.Request, res: express.Response, next: express.NextFunction) { const authorization = req.header("authorization"); const token = authorization?.startsWith("Bearer ") ? authorization.slice(7).trim() : ""; const apiKey = process.env.FIREBASE_WEB_API_KEY || process.env.VITE_FIREBASE_API_KEY; if (!token || !apiKey) return res.status(401).json({ error: "Authentication required" }); const cached = tokenCache.get(token); if (cached && cached.expiresAt > Date.now()) { res.locals.identity = cached.identity; res.locals.firebaseIdToken = token; return next(); } try { const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: token }) }); if (!response.ok) return res.status(401).json({ error: "Invalid authentication token" }); const data = await response.json() as { users?: Array<{ localId?: string; email?: string }> }; const firebaseUser = data.users?.[0]; if (!firebaseUser?.localId) return res.status(401).json({ error: "Invalid authentication token" }); const identity = { uid: firebaseUser.localId, email: firebaseUser.email }; if (tokenCache.size > 5000) tokenCache.clear(); tokenCache.set(token, { identity, expiresAt: Date.now() + 5 * 60_000 }); res.locals.identity = identity; res.locals.firebaseIdToken = token; return next(); } catch (error) { console.error("Firebase token verification failed", error); return res.status(503).json({ error: "Authentication service unavailable" }); } }
-type AiMode = "fallback" | "gemini-free" | "ollama";
-const AI_MODE = (process.env.AI_MODE || "fallback") as AiMode;
+const AI_MODE = resolveAiMode(process.env);
 const AI_ZERO_COST_ACK = process.env.AI_ZERO_COST_ACK === "true";
 const aiRateBuckets = new Map<string, { count: number; resetAt: number }>();
 function aiRateLimit(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -84,7 +84,9 @@ app.get("/api/health", (req, res) => res.json({ status: "ok", timestamp: new Dat
 app.post("/api/commercial/razorpay/order", rateLimit, verifyFirebaseIdToken, async (req, res) => {
  const schema=z.object({requestId:z.string().regex(/^[A-Za-z0-9._:-]{8,128}$/),institutions:z.number().int().min(1).max(1000),vacancies:z.number().int().min(1).max(100000),campaignId:z.string().min(1).max(200),description:z.string().min(1).max(500)});
  const parsed=schema.safeParse(req.body); if(!parsed.success)return res.status(400).json({error:"requestId, institutions, vacancies, campaignId and description are required"});
- const identity=res.locals.identity as VerifiedIdentity; const keyId=process.env.RAZORPAY_KEY_ID, keySecret=process.env.RAZORPAY_KEY_SECRET;
+ const identity=res.locals.identity as VerifiedIdentity;
+ if(!isPaymentProcessingEnabled(process.env))return res.status(503).json({error:"Payment processing is disabled by the zero-billing policy"});
+ const keyId=process.env.RAZORPAY_KEY_ID, keySecret=process.env.RAZORPAY_KEY_SECRET;
  if(!keyId||!keySecret)return res.status(503).json({error:"Payment provider is not configured"});
  const quote=quoteHiringCampaign({institutions:parsed.data.institutions,vacancies:parsed.data.vacancies,currency:'INR'});
  const invoiceId=`inv-${createHash('sha256').update(`${identity.uid}:${parsed.data.requestId}`).digest('hex').slice(0,32)}`; const receipt=invoiceId.slice(0,40);
