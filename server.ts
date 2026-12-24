@@ -9,7 +9,7 @@ import { quoteHiringCampaign } from "./src/lib/commercial";
 import { razorpayWebhookDigest, verifyRazorpayWebhookSignature } from "./src/lib/paymentSecurity";
 import { z } from "zod";
 import { parseMatchInsightsJson } from "./src/lib/matchInsights";
-import { provisionCandidateProjection, executeRecruitmentTransition, executeTrustedProfileMutation, submitCareerEvidence, createCommercialInvoice, reserveCommercialInvoice, authorizeCommercialCampaign, recordRazorpayWebhook, reconcileCommercialOrder, type RecruitmentTransitionAction, type TrustedProfileMutationAction } from "./server/trustedBackend";
+import { provisionCandidateProjection, executeRecruitmentTransition, executeTrustedProfileMutation, submitCareerEvidence, createCommercialInvoice, reserveCommercialInvoice, authorizeCommercialCampaign, recordRazorpayWebhook, assertCommercialInvoiceOwner, reconcileCommercialOrder, type RecruitmentTransitionAction, type TrustedProfileMutationAction } from "./server/trustedBackend";
 import { applyBaselineSecurityHeaders } from "./server/securityHeaders";
 
 dotenv.config();
@@ -174,6 +174,7 @@ app.post("/api/commercial/razorpay/reconcile", rateLimit, verifyFirebaseIdToken,
   const keyId=process.env.RAZORPAY_KEY_ID,keySecret=process.env.RAZORPAY_KEY_SECRET;
   if(!keyId||!keySecret)return res.status(503).json({error:"Payment provider read-only reconciliation is not configured"});
   try{
+   await assertCommercialInvoiceOwner({actorUid:identity.uid,invoiceId:parsed.data.invoiceId,firebaseIdToken:res.locals.firebaseIdToken as string});
    const providerResponse=await fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(parsed.data.orderId)}`,{method:"GET",headers:{Authorization:`Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`},signal:AbortSignal.timeout(12_000)});
    if(!providerResponse.ok){console.error("Razorpay order reconciliation lookup failed",{status:providerResponse.status,invoiceId:parsed.data.invoiceId});return res.status(providerResponse.status===404?404:502).json({error:"Provider order could not be verified; reservation remains unchanged"});}
    const providerOrder=await providerResponse.json() as {id?:string;amount?:number;currency?:string;receipt?:string|null;status?:string;amount_paid?:number;notes?:Record<string,string>};
