@@ -4,7 +4,7 @@ import path from "path";
 import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
 import { GoogleGenAI } from "@google/genai";
-import { isPaymentProcessingEnabled, resolveAiMode } from "./src/lib/costControls";
+import { isLocalOllamaEndpoint, isPaymentProcessingEnabled, resolveAiMode } from "./src/lib/costControls";
 import { quoteHiringCampaign } from "./src/lib/commercial";
 import { razorpayWebhookDigest, verifyRazorpayWebhookSignature } from "./src/lib/paymentSecurity";
 import { z } from "zod";
@@ -56,6 +56,7 @@ async function ollamaGenerate(prompt: string): Promise<string | null> {
   if (AI_MODE !== "ollama") return null;
   const base = process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434";
   const model = process.env.OLLAMA_MODEL || "gemma4";
+  if (!isLocalOllamaEndpoint(base)) return null;
   try {
     const response = await fetch(`${base.replace(/\/$/, "")}/api/generate`, {
       method: "POST",
