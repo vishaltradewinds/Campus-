@@ -155,3 +155,15 @@ Reviewed all application TypeScript/TSX source files in the current branch tree,
 - Added a regression case with 101 evidence IDs. It asserts rejection, zero individual `careerEvidence` reads and no commit/write.
 - Code commits: `5a93fbc62ded6570b0aa819e48e829e1867f4041`, `0556f3288ab78bd9c8fe5c602a1678a27827a7a4`, `8c41c3db29f0fc35ad9e7b83b0ca91d6e1c79c28`.
 - Exact-head CI is required; the latest workflow has not yet completed for this code.
+
+
+## Exact-head production-gate result — 24 Dec 2026
+
+- GitHub Actions run #1194 (run ID `51558937958`) completed successfully on PR head `b42dd82df9a2202052f38c30e74299ccfe22334c`.
+- All 17 substantive stages passed: typecheck; matching, trusted-backend and commercial regression suites; high/critical dependency audit; Firebase Auth/Firestore emulator authorization tests; application build; startup smoke test; production-container build; and production-container smoke test.
+- This validates the checked-in candidate on that SHA in CI. It does not replace real Firebase project billing verification, live non-production integration, quota/read measurement, or independent production release gates.
+- Student evidence history and the admin review queue are still capped at 100; cursor pagination remains open. Candidate projection evidence fan-out is capped at 100 and fails closed above the cap.
+- Synthetic per-workflow Firestore read/write consumption has not yet been measured against a real Firebase project. Emulator authorization success is not a billing/quota measurement.
+- The Vercel GitHub integration reported its free daily deployment limit was exceeded. No upgrade or repeat deployment was requested; Vercel preview is not a release gate for this PR.
+
+Provider billing settings remain unverified. PR #43 remains draft/open/unmerged; production remains HOLD.
