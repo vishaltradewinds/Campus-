@@ -175,3 +175,10 @@ No service was suspended, deleted, reconfigured or redeployed.
 - Both queries use deterministic `submittedAt DESC, __name__ DESC` ordering. The checked-in composite indexes are registered in `firebase.json` but have not been deployed to the live project.
 - Regression coverage includes multi-page traversal, stable ordering, duplicate-free page boundaries, exhaustion and the admin status filter. The first emulator run identified shared-fixture contamination; the fixture was isolated and the next emulator run is the acceptance check.
 - This is a source-level read bound, not measured production usage. Actual reads/writes, free-tier eligibility, linked billing state and invoice history remain unverified. Do not infer zero spend from the page size.
+
+
+## 24 Dec 2026 — Verified CI boundary
+
+- PR head `48b705827cddb18f34945c36c6975c4d9bb6b40b` passed NexusTalent Production Gate run #1203 (`51560897809`): all 17 substantive stages succeeded, including Firestore/Auth emulator authorization, app build/startup and production-container build/smoke.
+- CI success is not a billing statement, live Firebase plan verification, usage measurement, production deployment or SLA certification.
+- No live billing settings, payment methods, Firebase indexes, production services or deployment targets were changed.
