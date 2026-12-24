@@ -33,7 +33,7 @@ export function CareerEvidenceReviewPanel() {
       setItems(previous => {
         if (!loadedMoreRef.current) return page;
         const firstPageIds = new Set(snap.docs.map(d => d.id));
-        return [...page, ...previous.filter(item => !firstPageIds.has(item.id))];
+        return [...page, ...previous.filter(item => ['submitted', 'under_review'].includes(item.status) && !firstPageIds.has(item.id))];
       });
       if (!loadedMoreRef.current) {
         cursorRef.current = snap.docs.at(-1) ?? null;
