@@ -25,6 +25,13 @@ These are stacked candidate changes. Do not merge PR #41 or #43 independently of
 
 **Operational limitation:** a reservation may remain in `creating_order` if the provider outcome is ambiguous or the application loses the provider response. Reconcile the deterministic Razorpay receipt against the provider dashboard/API before any manual repair or retry. Do not delete or reset the reservation without provider-side evidence.
 
+### Candidate privacy and consent enforcement
+- Candidate projection reads now require the projection version, employer identity, approved consent timestamp and all four sharing scopes to match the student's current consent record.
+- Scope changes or revocation make old projections unreadable until a new projection is generated.
+- Re-provisioning refreshes an existing projection rather than leaving stale fields in place.
+- Verified evidence is included only when its claim type maps to an enabled academic, skill/assessment or project scope; unsupported claim types are omitted.
+- Backend and Firestore Emulator regression tests cover stale timestamps, mismatched employers, projection refresh and hidden evidence.
+
 ### Webhook integrity
 - Resolve the invoice from provider order ID when webhook notes omit invoice ID.
 - Require exact provider order, amount and currency match before changing invoice status.
