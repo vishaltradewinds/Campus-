@@ -112,3 +112,12 @@ A green build, successful emulator test, open pull request, or code implementati
 - Render workspace usage/payment-method/spend-limit state and Firebase billing state must be verified directly by the owner. The connected interfaces used for this audit did not expose invoice/billing details or secret values.
 - The cost-control document is policy and audit evidence, not proof that the providers are currently configured at ₹0. **Cost/billing verification remains OPEN.**
 - No service, billing plan, credential, payment method, project, database, or deployment was changed by this audit.
+
+
+### Render usage follow-up — 24 Dec 2026
+- Read-only metrics returned 34 bandwidth datapoints totaling ~2.509 MB for `nexustalent-zero-cost-v2` between 24 Nov and 19 Dec 2026 (latest returned point).
+- `nexustalent-zero-cost` returned no bandwidth datapoints in the queried window.
+- HTTP request-count and instance-count metrics returned no datapoints for either service. First-page event history returned no events.
+- These are incomplete service metrics, not workspace billing records or invoice evidence. Render payment-method state, workspace spend limit, instance-hour usage, build minutes, aggregate bandwidth, invoices and charges remain UNVERIFIED.
+- No Render resource was changed. Cost/billing gate remains OPEN.
+- Detailed limitations are recorded in `docs/COST_CONTROL_AND_BILLING_POLICY.md` (follow-up commit `f98353f5087f728e242f38ef14272365de746704`).
