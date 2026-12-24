@@ -37,7 +37,67 @@ function takeBoundedRateLimit(buckets:Map<string,{count:number;resetAt:number}>,
 function rateLimit(req: express.Request, res: express.Response, next: express.NextFunction) { const allowed=takeBoundedRateLimit(rateBuckets,`${req.ip}:${req.path}`,Date.now(),rateWindowMs,rateLimitMax); if(!allowed)return res.status(429).json({error:"Too many requests. Try again later."}); return next(); }
 interface VerifiedIdentity { uid: string; email?: string | null }
 const tokenCache = new Map<string, { identity: VerifiedIdentity; expiresAt: number }>();
-async function verifyFirebaseIdToken(req: express.Request, res: express.Response, next: express.NextFunction) { const authorization = req.header("authorization"); const token = authorization?.startsWith("Bearer ") ? authorization.slice(7).trim() : ""; const apiKey = process.env.FIREBASE_WEB_API_KEY || process.env.VITE_FIREBASE_API_KEY; if (!token || !apiKey) return res.status(401).json({ error: "Authentication required" }); const cached = tokenCache.get(token); if (cached && cached.expiresAt > Date.now()) { res.locals.identity = cached.identity; res.locals.firebaseIdToken = token; return next(); } try { const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: token }) }); if (!response.ok) return res.status(401).json({ error: "Invalid authentication token" }); const data = await response.json() as { users?: Array<{ localId?: string; email?: string }> }; const firebaseUser = data.users?.[0]; if (!firebaseUser?.localId) return res.status(401).json({ error: "Invalid authentication token" }); const identity = { uid: firebaseUser.localId, email: firebaseUser.email }; if (tokenCache.size > 5000) tokenCache.clear(); tokenCache.set(token, { identity, expiresAt: Date.now() + 5 * 60_000 }); res.locals.identity = identity; res.locals.firebaseIdToken = token; return next(); } catch (error) { console.error("Firebase token verification failed", error); return res.status(503).json({ error: "Authentication service unavailable" }); } }
+const TOKEN_CACHE_MAX_ENTRIES = 5_000;
+const TOKEN_CACHE_TTL_MS = 5 * 60_000;
+function readVerifiedIdentity(token: string, now: number): VerifiedIdentity | null {
+  const key = createHash("sha256").update(token).digest("hex");
+  const cached = tokenCache.get(key);
+  if (!cached) return null;
+  if (cached.expiresAt <= now) {
+    tokenCache.delete(key);
+    return null;
+  }
+  // Refresh insertion order so eviction is least-recently-used, not a full cache flush.
+  tokenCache.delete(key);
+  tokenCache.set(key, cached);
+  return cached.identity;
+}
+function cacheVerifiedIdentity(token: string, identity: VerifiedIdentity, now: number): void {
+  const key = createHash("sha256").update(token).digest("hex");
+  for (const [cacheKey, entry] of tokenCache) {
+    if (entry.expiresAt <= now) tokenCache.delete(cacheKey);
+  }
+  tokenCache.delete(key);
+  while (tokenCache.size >= TOKEN_CACHE_MAX_ENTRIES) {
+    const oldestKey = tokenCache.keys().next();
+    if (oldestKey.done) break;
+    tokenCache.delete(oldestKey.value);
+  }
+  tokenCache.set(key, { identity, expiresAt: now + TOKEN_CACHE_TTL_MS });
+}
+async function verifyFirebaseIdToken(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const authorization = req.header("authorization");
+  const token = authorization?.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+  const apiKey = process.env.FIREBASE_WEB_API_KEY || process.env.VITE_FIREBASE_API_KEY;
+  if (!token || token.length > 8_192 || !apiKey) return res.status(401).json({ error: "Authentication required" });
+  const now = Date.now();
+  const cachedIdentity = readVerifiedIdentity(token, now);
+  if (cachedIdentity) {
+    res.locals.identity = cachedIdentity;
+    res.locals.firebaseIdToken = token;
+    return next();
+  }
+  try {
+    const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: token }),
+      signal: AbortSignal.timeout(8_000)
+    });
+    if (!response.ok) return res.status(401).json({ error: "Invalid authentication token" });
+    const data = await response.json() as { users?: Array<{ localId?: string; email?: string }> };
+    const firebaseUser = data.users?.[0];
+    if (!firebaseUser?.localId) return res.status(401).json({ error: "Invalid authentication token" });
+    const identity = { uid: firebaseUser.localId, email: firebaseUser.email };
+    cacheVerifiedIdentity(token, identity, Date.now());
+    res.locals.identity = identity;
+    res.locals.firebaseIdToken = token;
+    return next();
+  } catch (error) {
+    console.error("Firebase token verification failed", error);
+    return res.status(503).json({ error: "Authentication service unavailable" });
+  }
+}
 const AI_MODE = resolveAiMode(process.env);
 const AI_ZERO_COST_ACK = process.env.AI_ZERO_COST_ACK === "true";
 const aiRateBuckets = new Map<string, { count: number; resetAt: number }>();
