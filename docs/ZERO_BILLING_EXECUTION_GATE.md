@@ -130,14 +130,14 @@ Reviewed all application TypeScript/TSX source files in the current branch tree,
 ### Server and transaction reads
 
 - Recruitment state changes and Career Passport evidence mutations use trusted server-side transaction helpers and read specific known document IDs; they do not perform collection-wide scans.
-- Candidate projection reads the candidate's evidence IDs from the student record and then fetches those evidence documents individually. This is bounded by the stored `student.evidenceIds` array only if that array is bounded; no explicit maximum is enforced in the current source. Add a server-side maximum and/or chunked bounded projection in a separate tested change before scaling evidence volume.
+- Candidate projection reads evidence IDs from the student record and fetches those evidence documents individually. The server now enforces a hard maximum of 100 evidence references before any evidence fan-out; requests exceeding the cap fail closed with HTTP 409. A regression test proves the rejection occurs before evidence reads or writes. A paginated/curated projection workflow is future work for larger evidence histories.
 - Firestore client is initialized with long-polling transport in `src/lib/firebase.ts`; this is a transport compatibility setting, not an additional database polling loop.
 
 ### Remaining usage risks
 
 1. The context's 100–500 document caps bound each initial snapshot but are not cursor pagination. Records beyond the cap can be absent from the UI; role workflows must be reviewed before lowering caps further.
 2. Realtime listeners incur reads on initial attachment and when matching documents change. Production read counts and billing quota usage cannot be inferred from source; measure using synthetic pilot accounts and Firebase usage metrics.
-3. Candidate projection evidence reads scale with the stored evidence ID count. Enforce an explicit maximum/chunking and add a regression test before high-volume rollout.
+3. Candidate projection evidence reads are capped at 100 per request. Larger evidence sets are rejected until a separately approved pagination/curation design is implemented.
 4. Career evidence student history beyond the latest 100 records currently requires a future paginated view.
 5. The admin evidence queue is limited to 100; a cursor-based review queue is needed if volume exceeds this limit.
 
@@ -146,3 +146,12 @@ Reviewed all application TypeScript/TSX source files in the current branch tree,
 - `src/components/student/CareerPassportEvidencePanel.tsx` now caps the realtime query at 100 records without introducing a new composite index requirement; it surfaces a truncation notice when the cap is reached.
 - Code commits: `f45eb2c42f67ea1a6695832a64555d206af08a51` (initial cap), `fd9e5dabb8a6bce6795b648750e8984ae1fefb52` (removed composite-index dependency).
 - Exact-head typecheck/build/emulator/production-container workflow is still required; no local execution was performed by this source-only pass.
+
+
+### Candidate projection read-budget guard — 24 Dec 2026
+
+- Added `MAX_CANDIDATE_PROJECTION_EVIDENCE_READS = 100` in `server/trustedBackend.ts`.
+- `provisionCandidateProjection` rejects evidence arrays over 100 before issuing any individual evidence reads. The API maps this safe-budget rejection to HTTP 409 rather than an opaque server error.
+- Added a regression case with 101 evidence IDs. It asserts rejection, zero individual `careerEvidence` reads and no commit/write.
+- Code commits: `5a93fbc62ded6570b0aa819e48e829e1867f4041`, `0556f3288ab78bd9c8fe5c602a1678a27827a7a4`, `8c41c3db29f0fc35ad9e7b83b0ca91d6e1c79c28`.
+- Exact-head CI is required; the latest workflow has not yet completed for this code.
