@@ -35,7 +35,7 @@ function installMock(docs: Record<string, Doc | null>) {
 }
 
 test('CREATE_REQUIREMENT_CAMPAIGN commits requirement, campaign and audit atomically', async () => {
-  const calls = installMock({ 'users/emp-1': { role: 'employer' } });
+  const calls = installMock({ 'users/emp-1': { role: 'employer' }, 'employers/emp-1': { verificationStatus: 'verified' } });
   const result = await backend.executeRecruitmentTransition({ actorUid: 'emp-1', requestId: 'req-test-001', action: 'CREATE_REQUIREMENT_CAMPAIGN', payload: { requirement: { id: 'req-1', employerId: 'emp-1', role: 'Analyst' }, campaign: { id: 'camp-1', requirementId: 'req-1', employerId: 'emp-1', funnel: {}, targetedInstitutionIds: [] } } });
   assert.equal(result.replayed, false); assert.deepEqual(result.ids, ['req-1', 'camp-1']);
   const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit); const body = JSON.parse(String(commit?.init?.body)); assert.equal(body.writes.length, 3); assert.equal(body.writes.filter((w: any) => w.update.name.includes('/auditEvents/')).length, 1);
@@ -102,6 +102,7 @@ test('ADVANCE_CANDIDATE_STAGE counts a stage only once per opportunity', async (
 test('candidate stage transitions reject illegal jumps and require role-appropriate evidence', async () => {
   installMock({
     'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
     'opportunities/opp-1': { id: 'opp-1', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'invited', consentGranted: true },
     'campaigns/camp-1': { id: 'camp-1', funnel: {} },
   });
@@ -206,6 +207,9 @@ test('direct student registration cannot self-verify platform credentials', asyn
   const body = JSON.parse(String(commit?.init?.body));
   const studentWrite = body.writes.find((w: any) => w.update.name.endsWith('/students/stu-2'));
   assert.equal(studentWrite.update.fields.platformVerificationStatus.stringValue, 'pending');
+  assert.equal(studentWrite.update.fields.institutionId.stringValue, '');
+  assert.equal(studentWrite.update.fields.placementStatus.stringValue, 'in_process');
+  assert.equal(studentWrite.update.fields.role, undefined);
   assert.equal(studentWrite.update.name.endsWith('/students/stu-2'), true);
 });
 
@@ -355,6 +359,7 @@ test('Career Passport expiry cannot be forced before expiry time', async () => {
 test('joined outcome creates an idempotent five-percent success fee', async () => {
   const calls = installMock({
     'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
     'opportunities/opp-fee': { id: 'opp-fee', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'accepted', employerName: 'Employer', salaryLPA: 10 },
     'campaigns/camp-1': { id: 'camp-1', funnel: {} },
     'students/stu-1': { placementStatus: 'in_process' },
@@ -374,6 +379,7 @@ test('joined outcome creates an idempotent five-percent success fee', async () =
 test('candidate projection exposes only current verified evidence and excludes expired or pending evidence', async () => {
   const calls = installMock({
     'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
     'campaigns/camp-evidence': { employerId: 'emp-1', requirement: { role: 'Analyst' } },
     'students/stu-evidence': {
       name: 'Candidate',
@@ -474,6 +480,7 @@ test('late payment failure cannot downgrade an already-paid invoice', async () =
 test('commercial invoice reservation is deterministic and written before provider order creation', async () => {
   const calls = installMock({
     'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
     'campaigns/camp-pay': { employerId: 'emp-1' },
   });
   const result = await backend.reserveCommercialInvoice({
@@ -494,6 +501,7 @@ test('commercial invoice reservation is deterministic and written before provide
 test('commercial invoice reservation replay returns the existing provider order without another reservation', async () => {
   const calls = installMock({
     'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
     'campaigns/camp-pay': { employerId: 'emp-1' },
     'invoices/inv-payment-002': {
       id: 'inv-payment-002', ownerUid: 'emp-1', requestId: 'payment-request-002', amountMinor: 450000,
@@ -512,6 +520,7 @@ test('commercial invoice reservation replay returns the existing provider order 
 test('commercial invoice finalization binds exactly one provider order to its reservation', async () => {
   const calls = installMock({
     'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
     'invoices/inv-payment-003': {
       id: 'inv-payment-003', ownerUid: 'emp-1', requestId: 'payment-request-003', amountMinor: 450000,
       currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay', status: 'creating_order', providerOrderId: '',
@@ -534,6 +543,7 @@ test('commercial invoice finalization binds exactly one provider order to its re
 test('commercial invoice reservation rejects reuse of an idempotency key with changed value', async () => {
   installMock({
     'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
     'campaigns/camp-pay': { employerId: 'emp-1' },
     'invoices/inv-payment-004': {
       id: 'inv-payment-004', ownerUid: 'emp-1', requestId: 'payment-request-004', amountMinor: 450000,
@@ -566,7 +576,7 @@ test('Razorpay webhook resolves invoice by provider order ID when notes omit inv
 
 
 test('trusted Firestore writes use server credentials, not the end-user Firebase ID token', async () => {
-  const calls = installMock({ 'users/emp-1': { role: 'employer' } });
+  const calls = installMock({ 'users/emp-1': { role: 'employer' }, 'employers/emp-1': { verificationStatus: 'verified' } });
   await backend.executeRecruitmentTransition({
     actorUid: 'emp-1', firebaseIdToken: 'end-user-firebase-id-token', requestId: 'workload-token-001',
     action: 'CREATE_REQUIREMENT_CAMPAIGN',
@@ -613,6 +623,7 @@ test('a subsequent payment authorization can recover a previously failed invoice
 test('re-provisioning refreshes an existing candidate projection after consent scope changes', async () => {
   const calls = installMock({
     'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
     'campaigns/camp-refresh': { employerId: 'emp-1', requirement: { role: 'Analyst' } },
     'students/stu-refresh': {
       name: 'Candidate', institutionId: 'inst-1', program: 'B.Tech', email: 'candidate@example.com',
@@ -636,6 +647,7 @@ test('re-provisioning refreshes an existing candidate projection after consent s
 test('evidence claims are excluded unless their matching consent scope is enabled', async () => {
   const calls = installMock({
     'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
     'campaigns/camp-scope': { employerId: 'emp-1', requirement: { role: 'Analyst' } },
     'students/stu-scope': {
       name: 'Candidate', institutionId: 'inst-1', evidenceIds: ['ev-skill-hidden', 'ev-project-hidden'],
@@ -707,6 +719,7 @@ test('invalid evidence dispute outcomes are rejected instead of defaulting to re
 test('employer cannot advance an invited opportunity without explicit student consent', async () => {
   installMock({
     'users/emp-1': { role: 'employer' },
+    'employers/emp-1': { verificationStatus: 'verified' },
     'opportunities/opp-no-consent': { id: 'opp-no-consent', employerId: 'emp-1', institutionId: 'inst-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'invited', consentGranted: false },
   });
   await assert.rejects(() => backend.executeRecruitmentTransition({
@@ -764,6 +777,7 @@ test('institution empanelment updates the curated public projection without cont
 
 test('unverified employer cannot create a recruitment campaign', async () => {
   installMock({ 'users/emp-1': { role: 'employer' }, 'employers/emp-1': { verificationStatus: 'pending' } });
+    'employers/emp-1': { verificationStatus: 'verified' },
   await assert.rejects(() => backend.executeRecruitmentTransition({
     actorUid: 'emp-1', requestId: 'campaign-unverified-1', action: 'CREATE_REQUIREMENT_CAMPAIGN',
     payload: { requirement: { id: 'req-1', employerId: 'emp-1', title: 'Analyst' }, campaign: { id: 'camp-1', requirementId: 'req-1', employerId: 'emp-1', title: 'Analyst', targetedInstitutionIds: [] } },
