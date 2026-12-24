@@ -33,7 +33,7 @@ This is the lowest-disruption path to a bounded-cost pilot because the applicati
 
 ## 3. Required engineering controls
 
-1. **AI fail-closed:** `AI_MODE=fallback` is the runtime default when missing or invalid. Hosted Gemini requires BOTH `AI_EXTERNAL_PROVIDER_APPROVED=true` and `AI_ZERO_COST_ACK=true`; neither is enabled in `.env.example`. Ollama is local-mode only and its host/network costs must be separately understood. Tests cover the resolver defaults and explicit gates.
+1. **AI fail-closed:** `AI_MODE=fallback` is the runtime default when missing or invalid. Hosted Gemini requires BOTH `AI_EXTERNAL_PROVIDER_APPROVED=true` and `AI_ZERO_COST_ACK=true`; neither is enabled in `.env.example`. Ollama is restricted in strict zero-billing mode to loopback endpoints only; remote Ollama hosts are rejected by the runtime. Tests cover the resolver defaults and explicit gates.
 2. **Payments fail-closed:** live Razorpay order creation requires `PAYMENTS_ENABLED=true` AND valid server-side credentials. The default is false. The webhook remains available to authenticate and reconcile legitimate in-flight events even while new order creation is disabled. No test may use live credentials.
 3. **No automatic paid fallback:** no code path may route an exhausted free-tier request to another paid model, database, queue, email, SMS or hosting provider.
 4. **Bounded Firestore access:** every listener must be scoped and unsubscribed; queries must be bounded/paginated; avoid unbounded fan-out and polling. Capture read/write estimates for the main student, employer and institution journeys.
