@@ -25,7 +25,7 @@ service cloud.firestore {
     }
 
     match /employers/{employerId} {
-      allow read: if isAuthenticated() && (resource.data.verificationStatus == 'verified' || (isOwner(employerId) && hasRole('employer')) || isSuperAdmin());
+      allow read: if (isOwner(employerId) && hasRole('employer')) || isSuperAdmin();
       allow create: if isOwner(employerId) && hasRole('employer')
         && request.resource.data.keys().hasOnly(['id', 'name', 'industry', 'headquarters', 'verified', 'verificationStatus', 'contactEmail', 'businessRegNumber', 'gstinOrCin', 'websiteUrl', 'openRequirementsCount', 'totalHiresCount', 'reputationScore'])
         && request.resource.data.id == employerId
@@ -40,7 +40,7 @@ service cloud.firestore {
     }
 
     match /institutions/{institutionId} {
-      allow read: if isAuthenticated() && (resource.data.empanelmentStatus == 'empanelled' || (isOwner(institutionId) && hasRole('institution')) || isSuperAdmin());
+      allow read: if (isOwner(institutionId) && hasRole('institution')) || isSuperAdmin();
       allow create: if isOwner(institutionId) && hasRole('institution')
         && request.resource.data.keys().hasOnly(['id', 'name', 'code', 'type', 'state', 'city', 'empanelmentStatus', 'accreditation', 'placementOfficerName', 'placementOfficerEmail', 'placementOfficerPhone', 'totalStudentSupply', 'responseRatePercent', 'historicalOfferRatePercent', 'historicalJoiningRatePercent', 'overallRating', 'specializations', 'batches'])
         && request.resource.data.id == institutionId
@@ -53,6 +53,27 @@ service cloud.firestore {
       allow update: if isOwner(institutionId) && hasRole('institution')
         && changedKeys().hasOnly(['name', 'code', 'type', 'state', 'city', 'accreditation', 'placementOfficerName', 'placementOfficerEmail', 'placementOfficerPhone']);
       allow delete: if false;
+    }
+
+    match /publicEmployers/{employerId} {
+      // Discovery exposes only the explicitly curated public projection, never the private employer document.
+      allow read: if isSuperAdmin() || (isAuthenticated() && resource.data.verificationStatus == 'verified') || (isOwner(employerId) && hasRole('employer'));
+      allow create: if isOwner(employerId) && hasRole('employer')
+        && request.resource.data.keys().hasOnly(['id', 'name', 'industry', 'headquarters', 'verified', 'verificationStatus'])
+        && request.resource.data.id == employerId
+        && request.resource.data.verified == false
+        && request.resource.data.verificationStatus == 'pending';
+      allow update, delete: if false;
+    }
+
+    match /publicInstitutions/{institutionId} {
+      // No placement-officer contact details or private institution operations are exposed here.
+      allow read: if isSuperAdmin() || (isAuthenticated() && resource.data.empanelmentStatus == 'empanelled') || (isOwner(institutionId) && hasRole('institution'));
+      allow create: if isOwner(institutionId) && hasRole('institution')
+        && request.resource.data.keys().hasOnly(['id', 'name', 'code', 'type', 'state', 'city', 'empanelmentStatus', 'accreditation', 'specializations'])
+        && request.resource.data.id == institutionId
+        && request.resource.data.empanelmentStatus == 'pending_empanelment';
+      allow update, delete: if false;
     }
 
     match /students/{studentId} {
