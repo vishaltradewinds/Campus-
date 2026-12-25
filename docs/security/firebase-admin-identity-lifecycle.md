@@ -13,7 +13,7 @@
 - Approval records `claims_pending`, looks up the Firebase Auth user by UID, preserves unrelated custom claims, removes legacy `admin` / `superAdmin` claims, writes the controlled `role` claim, enforces the 1,000-byte claims limit, and sets `validSince` to invalidate refresh tokens.
 - Completion is recorded only after Auth synchronization succeeds and Firestore consistency is re-read.
 - Auth synchronization failure leaves the request pending for retry; the operation does not report completion.
-- The legacy `PROVISION_USER_ROLE` action rejects super-admin promotion and demotion before committing a Firestore write. Super-admin lifecycle remains deliberately unsupported.
+- The legacy `PROVISION_USER_ROLE` action is disabled for **all** role changes before any Firestore write. Ordinary role changes must use the two-administrator proposal/approval lifecycle, which synchronizes Firebase Auth claims and revokes refresh tokens. Super-admin promotion and demotion remain deliberately unsupported.
 
 These are source-level findings, not proof of deployed IAM permissions or safe operation against live identities.
 
