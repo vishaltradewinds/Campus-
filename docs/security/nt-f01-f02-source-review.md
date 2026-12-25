@@ -226,3 +226,19 @@ This section supersedes earlier current-head, pending-validation, and release-st
 - Remaining external gates: qualified independent human security review of this exact head; production-owner IAM/workload-identity evidence; non-production Firebase lifecycle test including partial failure/recovery; real Firestore concurrency qualification for refund/reconciliation; Razorpay account-owner confirmation of reconciliation credential permissions/compromise impact; GitHub source-branch protection and secret-scanning/push-protection/Dependabot verification; and explicit release authorization.
 
 No production identity, Firestore data, IAM, payment-provider credential, live Razorpay endpoint, or deployment was accessed or changed by this checkpoint.
+
+
+## Razorpay webhook payment-state regression remediation — 25 Dec 2026
+
+**Exact remediation head:** `c0c13fbf76a20c8fc994de49191bfdaff5f9c110` (PR #42 existing branch).
+
+A fresh adversarial source review identified that a delayed `payment.authorized` event could overwrite a paid invoice because the previous handler copied non-capture/non-failure provider status values into the invoice. Razorpay's official documentation confirms that webhook payloads are event-time snapshots and that a payment may already be captured when its `payment.authorized` webhook is delivered (https://razorpay.com/docs/payments/payments/dashboard).
+
+Remediation on the existing PR branch:
+- Replaced arbitrary provider-status assignment with an explicit event-type allowlist.
+- `payment.captured` and `order.paid` can advance an eligible invoice to `paid`, but cannot erase partial/full refund state.
+- `payment.authorized` and `payment.failed` can update only non-terminal invoice states (`issued`, `authorized`, `payment_failed`).
+- Unknown/non-payment event types are retained in the billing event ledger but cannot mutate invoice or campaign-charge state.
+- Added regression tests for delayed authorization after capture, delayed failure after capture, capture after full refund, and unknown payment events.
+
+**Validation status at documentation update:** exact-head CI and Production Gate workflows were queued; no passing result is claimed here. Update this checkpoint only after both push and pull-request workflow runs complete successfully on the exact same head. Real Firestore backend concurrency and production/provider/IAM evidence remain outstanding. PR remains open/draft/unmerged; Production HOLD.
