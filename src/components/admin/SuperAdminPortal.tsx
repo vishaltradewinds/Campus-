@@ -35,7 +35,7 @@ import {
   BarChart2,
 } from 'lucide-react';
 import { Employer, Institution, StudentCareerPassport, RecruitmentCampaign, CallForTalent } from '../../types';
-import { approveAdminRoleChange, proposeAdminRoleChange, type AdminRole } from '../../lib/trustedRecruitmentClient';
+import { approveAdminRoleChange, cancelAdminRoleChange, proposeAdminRoleChange, type AdminRole } from '../../lib/trustedRecruitmentClient';
 import { CareerEvidenceReviewPanel } from './CareerEvidenceReviewPanel';
 import { AssessmentSafeguardCasePanel } from './AssessmentSafeguardCasePanel';
 
@@ -59,6 +59,7 @@ export const SuperAdminPortal: React.FC = () => {
   const [roleActionLoading, setRoleActionLoading] = useState(false);
   const [roleActionMessage, setRoleActionMessage] = useState<string | null>(null);
   const [lifecycleRequestId, setLifecycleRequestId] = useState('');
+  const [roleProposalExpiresAt, setRoleProposalExpiresAt] = useState<string | null>(null);
   const [selectedUserToProvision, setSelectedUserToProvision] = useState<string | null>(null);
   const [targetRoleToAssign, setTargetRoleToAssign] = useState<AdminRole>('student');
 
@@ -144,7 +145,8 @@ export const SuperAdminPortal: React.FC = () => {
     try {
       const result = await proposeAdminRoleChange(targetUid, role);
       setLifecycleRequestId(result.lifecycleRequestId);
-      setRoleActionMessage(result.replayed ? `Existing proposal: ${result.status}` : 'Proposal recorded. A different super-admin must approve it.');
+      setRoleProposalExpiresAt(result.expiresAt || null);
+      setRoleActionMessage(result.replayed ? `Existing proposal: ${result.status}` : 'Proposal recorded. It expires in seven days unless approved or cancelled. A different super-admin must approve it.');
       setSelectedUserToProvision(null);
     } catch (err: any) {
       setRoleActionMessage(`Proposal failed: ${err.message || 'Request rejected'}`);
@@ -163,6 +165,19 @@ export const SuperAdminPortal: React.FC = () => {
         : `Role change state: ${result.status}. Do not treat this as complete until status is completed.`);
     } catch (err: any) {
       setRoleActionMessage(`Approval/reconciliation required: ${err.message || 'Request rejected'}`);
+    } finally {
+      setRoleActionLoading(false);
+    }
+  };
+
+  const handleCancelRoleChange = async () => {
+    setRoleActionLoading(true);
+    setRoleActionMessage(null);
+    try {
+      const result = await cancelAdminRoleChange(lifecycleRequestId.trim());
+      setRoleActionMessage(`Role proposal state: ${result.status}.`);
+    } catch (err: any) {
+      setRoleActionMessage(`Cancellation failed: ${err.message || 'Request rejected'}`);
     } finally {
       setRoleActionLoading(false);
     }
@@ -672,7 +687,7 @@ export const SuperAdminPortal: React.FC = () => {
                   User Role Provisioning & Access Control
                 </h3>
                 <p className="text-xs text-slate-500 font-mono mt-1">
-                  Role changes require two distinct super-admins; Firebase Auth claims are synchronized after approval.
+                  Role changes require two distinct super-admins. Pending proposals expire after seven days and can be cancelled by their proposer.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -701,8 +716,9 @@ export const SuperAdminPortal: React.FC = () => {
 
             <div className="border border-amber-300 bg-amber-50 p-4 space-y-3">
               <div className="text-xs font-bold uppercase text-amber-900">Two-administrator role approval</div>
-              <p className="text-[11px] text-amber-900">A proposal does not change access. A different super-admin must enter its lifecycle request ID below and approve it. Approval updates the stored role, synchronizes Firebase Auth claims, and revokes refresh tokens. Super-admin promotion/demotion is not supported.</p>
+              <p className="text-[11px] text-amber-900">A proposal does not change access. It expires seven days after creation unless a different super-admin approves it. The proposing administrator may cancel it while it is awaiting approval. Approval updates the stored role, synchronizes Firebase Auth claims, and revokes refresh tokens. Super-admin promotion/demotion is not supported.</p>
               {roleActionMessage && <div role="status" className="text-xs text-slate-800 break-words">{roleActionMessage}</div>}
+              {roleProposalExpiresAt && <div className="text-[11px] text-amber-900">Approval deadline: <strong>{new Date(roleProposalExpiresAt).toLocaleString()}</strong></div>}
               {lifecycleRequestId && <div className="space-y-1">
                 <label className="block text-[10px] font-bold uppercase text-slate-700">Lifecycle request ID — share with the approving administrator</label>
                 <input readOnly value={lifecycleRequestId} className="w-full bg-white border border-slate-300 p-2 text-[11px] font-mono text-slate-900 select-all" />
@@ -715,6 +731,14 @@ export const SuperAdminPortal: React.FC = () => {
                   aria-label="Lifecycle request ID for approval"
                   className="flex-1 bg-white border border-slate-300 p-2 text-xs font-mono text-slate-900"
                 />
+                <button
+                  type="button"
+                  disabled={roleActionLoading || !/^[a-f0-9]{64}$/.test(lifecycleRequestId.trim())}
+                  onClick={handleCancelRoleChange}
+                  className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold uppercase disabled:opacity-50"
+                >
+                  {roleActionLoading ? 'Processing...' : 'Cancel my pending proposal'}
+                </button>
                 <button
                   type="button"
                   disabled={roleActionLoading || !/^[a-f0-9]{64}$/.test(lifecycleRequestId.trim())}
