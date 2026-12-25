@@ -532,11 +532,20 @@ export async function recordRazorpayWebhook(input:{eventId:string;eventType:stri
    const event={id:input.eventId,eventId:input.eventId,ownerUid:matched?invoice.ownerUid:'',type:input.eventType,provider:'razorpay',orderId:input.orderId||'',paymentId:input.paymentId||'',refundId:input.refundId||'',refundAmountMinor:isRefundEvent?refundAmount:0,invoiceId:resolvedInvoiceId,status:eventStatus,reportedStatus:input.status,amountMinor:amount,currency,timestamp:now,immutable:true,payloadFingerprint};
    const writes:any[]=[{name:nameOf('billingEvents',input.eventId),data:event}];
    if(matched&&!quarantined&&!isRefundEvent){
-    const protectedStatuses=['paid','partially_refunded','refunded'];
-    const nextStatus=input.status==='captured'&&!['partially_refunded','refunded'].includes(String(invoice.status))?'paid':input.status==='failed'&&!protectedStatuses.includes(String(invoice.status))?'payment_failed':invoice.status;
-    // A late failure for another payment attempt must not downgrade a captured invoice;
-    // a late capture must not erase a refund already recorded for that invoice.
-    if(nextStatus!==invoice.status){
+    // Treat provider events as state-transition signals, not arbitrary status assignments.
+    // Capture is the only payment event that establishes paid; authorization/failure may
+    // advance only non-terminal invoices. Payment events never undo a paid/refunded state.
+    const currentStatus=String(invoice.status||'issued');
+    let nextStatus=currentStatus;
+    if(input.eventType==='payment.captured'||input.eventType==='order.paid'){
+     if(!['partially_refunded','refunded'].includes(currentStatus))nextStatus='paid';
+    } else if(input.eventType==='payment.authorized'){
+     if(['issued','authorized','payment_failed'].includes(currentStatus))nextStatus='authorized';
+    } else if(input.eventType==='payment.failed'){
+     if(['issued','authorized','payment_failed'].includes(currentStatus))nextStatus='payment_failed';
+    }
+    // Unknown/non-payment events are recorded for audit but cannot mutate invoice state.
+    if(nextStatus!==currentStatus){
      writes.push({name:nameOf('invoices',invoice.id),data:{...invoice,status:nextStatus,lastPaymentId:input.paymentId||invoice.lastPaymentId,lastProviderEventId:input.eventId,updatedAt:now}});
      if(invoice.campaignId){const charge=await readTx(nameOf('campaignCharges',invoice.id),t);if(charge)writes.push({name:nameOf('campaignCharges',invoice.id),data:{...charge,status:nextStatus,updatedAt:now,lastProviderEventId:input.eventId}});}
     }
