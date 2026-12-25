@@ -1027,19 +1027,26 @@ test('identity role change approval synchronizes Firebase claims and revokes ref
   assert.equal(writes.some((w: any) => w.update.name.includes('/adminIdentityLifecycleRequests/') && w.update.fields.status.stringValue === 'completed'), true);
 });
 
-test('legacy role mutation fails closed for super-admin promotion and demotion', async () => {
-  const promotionCalls = installMock({ 'users/admin-1': { role: 'super_admin' }, 'users/target-1': { role: 'student' } });
+test('legacy role mutation fails closed for every role change', async () => {
+  const ordinaryCalls = installMock({ 'users/admin-1': { role: 'super_admin' }, 'users/target-1': { role: 'student' } });
+  await assert.rejects(() => backend.executeTrustedProfileMutation({
+    actorUid: 'admin-1', requestId: 'role-ordinary-block-1', action: 'PROVISION_USER_ROLE',
+    payload: { targetUid: 'target-1', targetRole: 'employer' }
+  }), /Direct role mutation is disabled/);
+  assert.equal(ordinaryCalls.some(c => c.url.includes(':commit')), false);
+
+  const promotionCalls = installMock({ 'users/admin-1': { role: 'super_admin' }, 'users/target-2': { role: 'student' } });
   await assert.rejects(() => backend.executeTrustedProfileMutation({
     actorUid: 'admin-1', requestId: 'role-promote-block-1', action: 'PROVISION_USER_ROLE',
-    payload: { targetUid: 'target-1', targetRole: 'super_admin' }
-  }), /audited Firebase Admin identity lifecycle/);
+    payload: { targetUid: 'target-2', targetRole: 'super_admin' }
+  }), /Direct role mutation is disabled/);
   assert.equal(promotionCalls.some(c => c.url.includes(':commit')), false);
 
-  const demotionCalls = installMock({ 'users/admin-1': { role: 'super_admin' }, 'users/target-2': { role: 'super_admin' } });
+  const demotionCalls = installMock({ 'users/admin-1': { role: 'super_admin' }, 'users/target-3': { role: 'super_admin' } });
   await assert.rejects(() => backend.executeTrustedProfileMutation({
     actorUid: 'admin-1', requestId: 'role-demote-block-1', action: 'PROVISION_USER_ROLE',
-    payload: { targetUid: 'target-2', targetRole: 'student' }
-  }), /audited Firebase Admin identity lifecycle/);
+    payload: { targetUid: 'target-3', targetRole: 'student' }
+  }), /Direct role mutation is disabled/);
   assert.equal(demotionCalls.some(c => c.url.includes(':commit')), false);
 });
 
