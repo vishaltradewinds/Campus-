@@ -115,7 +115,12 @@ test('candidate projection reads require current approved consent', async () => 
   await testEnv.withSecurityRulesDisabled(async context => {
     await setDoc(doc(context.firestore(), 'students', 'student-1'), {
       id: 'student-1',
-      campaignConsents: { 'campaign-1': { status: 'approved', employerId: 'employer-1' } },
+      campaignConsents: { 'campaign-1': { status: 'approved', employerId: 'employer-1', updatedAt: '2026-12-25T00:00:00.000Z' } },
+    });
+  });
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'candidateProfiles', 'profile-1'), {
+      consentUpdatedAt: '2026-12-25T00:00:00.000Z',
     });
   });
   await assertSucceeds(getDoc(doc(employer.firestore(), 'candidateProfiles', 'profile-1')));
