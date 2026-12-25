@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, security/payment-integrity]
   pull_request:
     branches: [main, security/dependency-remediation]
 
