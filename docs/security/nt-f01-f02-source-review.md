@@ -211,3 +211,18 @@ Added `docs/ASSESSMENT_GOVERNANCE.md` and expanded the AI hiring and privacy pol
 - Scorecard feedback labels now match the role-specific criterion. This remains a human-entered scorecard, not a standardized or psychometrically validated assessment.
 
 The policy and implementation-status documents were updated afterward. No tests, builds, emulator runs, or GitHub Actions results were used as acceptance evidence. Validation remains deferred until the engineering batch is complete. PR remains draft/open/unmerged; Production HOLD.
+
+
+## Authoritative current-head checkpoint — 25 Dec 2026
+
+This section supersedes earlier current-head, pending-validation, and release-status statements in this document. Historical snapshots above are retained for audit history only.
+
+- Exact PR #42 source head: `eed534e4eab77d8305e4755ecfbb3feee7d96a0e`.
+- Exact-head CI #1116 passed: https://github.com/vishaltradewinds/Campus-/actions/runs/51762600501.
+- Exact-head NexusTalent Production Gate #1265 passed: https://github.com/vishaltradewinds/Campus-/actions/runs/51762600556. The configured gate completed typecheck, matching/trusted-backend/commercial regression suites, high/critical dependency audit, Firestore/Auth emulator authorization tests, application build/smoke start, and production-container build/smoke test.
+- PR #42 remains open, draft, and unmerged. Production remains HOLD. These automated results do not establish production IAM, live Firebase lifecycle assurance, provider credential permissions, backend transaction concurrency, or independent human security review.
+- Current Firestore Rules at this head require `isVerifiedEmployer()` and matching ownership for employer reads of `requirements` and `calls` (see `firestore.rules`, lines 111–120). Emulator regression coverage explicitly denies direct reads and employer-scoped queries for pending, rejected, and missing employer profiles, and permits verified owners (see `tests/firestore.rules.test.ts`, lines 431–463). Therefore the earlier pending-employer read-policy question is **resolved in source and emulator coverage**; do not list it as an outstanding policy decision. Self-service institution/employer role enrollment and complete role-write-path assurance remain open decisions.
+- NT-F01 deployed workload identity/effective IAM remains NOT VERIFIED. NT-F02 source controls have passed the configured automated gate but remain partially verified pending full route/role-write-path review and dedicated non-production lifecycle qualification.
+- Remaining external gates: qualified independent human security review of this exact head; production-owner IAM/workload-identity evidence; non-production Firebase lifecycle test including partial failure/recovery; real Firestore concurrency qualification for refund/reconciliation; Razorpay account-owner confirmation of reconciliation credential permissions/compromise impact; GitHub source-branch protection and secret-scanning/push-protection/Dependabot verification; and explicit release authorization.
+
+No production identity, Firestore data, IAM, payment-provider credential, live Razorpay endpoint, or deployment was accessed or changed by this checkpoint.
