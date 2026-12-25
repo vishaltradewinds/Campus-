@@ -138,3 +138,86 @@ For each release candidate preserve:
 - final release decision.
 
 Only then may the release classification be changed.
+
+
+## 8. TRL 5 relevant-environment qualification
+
+**Purpose:** establish whether the integrated NexusTalent prototype is validated in a relevant institutional operating environment. This is a qualification protocol, not a claim that a pilot has occurred. Completing CI, emulator tests, a build, or this document does not by itself pass TRL 5.
+
+### 8.1 Qualification boundary
+
+- Use an isolated, non-production Firebase project and an authorized non-production application deployment.
+- Use synthetic test identities and synthetic candidate/institution/employer records only. Do not import real candidate data.
+- Use the exact candidate commit SHA and record the matching CI and Production Gate run IDs.
+- Keep AI in deterministic fallback mode (AI_MODE=fallback) for the baseline exercise; no hosted model call is needed.
+- Use payment-provider test mode only if a payment exercise is separately approved. Do not invoke live Razorpay APIs or use live payment credentials.
+- Do not change production Firebase, IAM, hosting, DNS, payment configuration, or production data as part of this qualification.
+- The institution and employer participants must be authorized representatives for the test environment. Record their role and approval reference without storing unnecessary personal information.
+
+### 8.2 Entry criteria — all required
+
+| ID | Entry criterion | Evidence required |
+|---|---|---|
+| TRL5-ENTRY-01 | Isolated non-production environment is identified and access is authorized | Project/environment identifiers and approval reference; no secrets |
+| TRL5-ENTRY-02 | Candidate build is traceable | Commit SHA, CI run, Production Gate run, build/deployment identifier |
+| TRL5-ENTRY-03 | Test identities are controlled | Synthetic employer, institution and student identity references; role/tenant mapping |
+| TRL5-ENTRY-04 | Test data is synthetic and documented | Dataset version, record counts, reset procedure |
+| TRL5-ENTRY-05 | Operators and incident contact are assigned | Named accountable roles and escalation route |
+| TRL5-ENTRY-06 | Test plan and acceptance thresholds are approved before execution | Versioned plan and approver record |
+
+If any entry criterion is missing, mark the exercise **NOT STARTED / BLOCKED**. Do not infer approval from access to an environment.
+
+### 8.3 Relevant-environment workflow
+
+Run the canonical institutional journey using the synthetic identities:
+
+1. Employer submits a complete hiring requirement; verify ownership, validation and audit event.
+2. Employer publishes a campaign; verify authoritative campaign linkage and tenant ownership.
+3. Institution receives only its targeted call and records its response; verify empanelment and ownership controls.
+4. Institution activates the synthetic student; verify the correct institution/campaign linkage.
+5. Student reviews the employer, role, purpose and requested data scopes, then explicitly consents.
+6. Employer retrieves only the currently consented projection; verify excluded scopes are absent.
+7. Student revokes consent; repeat the employer read and verify access is denied or reduced to the current authorized state.
+8. Student submits the versioned assessment; verify the immutable rubric snapshot and candidate response authorization.
+9. Authorized human reviewer records criterion-level evidence and an explicit decision; verify reviewer, rubric version, notes and timestamp are attributable.
+10. Employer creates an offer; student records the permitted response; joining is recorded only through the authorized joined-outcome transition.
+11. Reconstruct the journey from authoritative audit records, including consent, revocation, assessment, offer and joining events.
+
+For every step, record the expected result, observed result, timestamp, synthetic record reference, actor role, request/correlation ID where available, and evidence pointer. Record negative cases as well: wrong-tenant reads, missing consent, revoked consent, pending/unverified employer, non-empanelled institution, invalid stage transition, duplicate replay, and unauthorized assessment-response access. A UI success message alone is not acceptance evidence.
+
+### 8.4 Relevant-environment reliability and recovery
+
+Execute in the isolated environment only:
+
+- **Concurrent mutation:** submit controlled duplicate/replay and competing state-transition requests; verify no duplicate authoritative event and no invalid terminal-state regression.
+- **Authorization failure:** exercise expired/revoked identity and upstream identity-provider failure; verify fail-closed behavior and safe recovery.
+- **Dependency failure:** exercise a planned non-production dependency outage; verify no false success and no partial authoritative workflow state.
+- **Audit continuity:** verify that successful and rejected sensitive transitions can be reconstructed without exposing restricted candidate response content.
+- **Recovery:** reset or restore the synthetic dataset using the approved non-production procedure and verify record counts, tenant ownership, consent state and audit lineage.
+
+Load, backup/restore, rollback and sustained availability remain separate reliability/release gates unless their own approved exercises are completed and evidenced. Do not claim them passed by completing this TRL 5 workflow.
+
+### 8.5 Acceptance and evidence register
+
+For each test, use one of: **PASS**, **FAIL**, **BLOCKED**, or **NOT RUN**. A pass requires an evidence pointer and an attributable operator/reviewer. Do not convert missing evidence into a pass.
+
+| Evidence ID | Required evidence | Status before execution |
+|---|---|---|
+| TRL5-E01 | Environment authorization and configuration record | NOT RUN |
+| TRL5-E02 | Candidate SHA and matching CI/Production Gate runs | NOT RUN |
+| TRL5-E03 | Synthetic identity and dataset manifest | NOT RUN |
+| TRL5-E04 | End-to-end employer/institution/student journey | NOT RUN |
+| TRL5-E05 | Consent scope, projection minimization and revocation results | NOT RUN |
+| TRL5-E06 | Assessment rubric snapshot, reviewer attribution and candidate access controls | NOT RUN |
+| TRL5-E07 | Offer/joining transition and audit reconstruction | NOT RUN |
+| TRL5-E08 | Negative authorization, replay and tenant-isolation results | NOT RUN |
+| TRL5-E09 | Dependency failure and recovery results | NOT RUN |
+| TRL5-E10 | Operator sign-off and independent product/security review | NOT RUN |
+
+### 8.6 TRL 5 decision rule
+
+TRL 5 may be proposed only when all entry criteria are satisfied, the representative workflow and required negative cases pass in the relevant non-production institutional environment, evidence is complete and traceable to the exact candidate SHA, and accountable product/security reviewers sign the result.
+
+A failed or blocked critical scenario means **TRL 5 NOT ACHIEVED**. Automated CI/emulator results remain supporting laboratory evidence; they do not substitute for relevant-environment validation. Independent human security review remains a separate assurance requirement and must not be represented as completed by an AI-assisted review.
+
+Until this evidence packet exists, retain the platform classification at **TRL 4 — controlled prototype/laboratory validation; TRL 5 qualification pending**.
