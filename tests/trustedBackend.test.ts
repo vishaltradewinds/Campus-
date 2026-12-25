@@ -261,7 +261,7 @@ test('canonical recruitment transition matrix accepts every permitted edge', asy
       const writes = JSON.parse(String(commit?.init?.body)).writes;
       const submission = writes.find((write: any) => String(write.update?.name || '').includes('/assessmentSubmissions/'));
       const snapshot = submission?.update?.fields?.rubricSnapshot?.mapValue?.fields;
-      assert.equal(snapshot?.version?.stringValue, '1.0.0');
+      assert.equal(snapshot?.version?.stringValue, '1.1.0');
       assert.equal(snapshot?.criteria?.arrayValue?.values?.length, 3);
     }
   }
@@ -1478,10 +1478,10 @@ test('assessment review requires every rubric criterion and computes the weighte
       campaignId: 'camp-1', responseHash, status: 'pending_human_review',
       templateId: 'sample',
       rubricSnapshot: {
-        templateId: 'sample', version: '1.0.0',
+        templateId: 'sample', version: '1.1.0',
         criteria: [
-          { id: 'a', label: 'Criterion A', weight: 60 },
-          { id: 'b', label: 'Criterion B', weight: 40 },
+          { id: 'a', label: 'Criterion A', weight: 60, anchors: { 1: 'No relevant evidence is provided for criterion A.', 2: 'Some relevant evidence is present but important gaps remain for criterion A.', 3: 'Criterion A is adequately addressed with a coherent but incomplete rationale.', 4: 'Criterion A is strongly addressed with relevant evidence and only minor gaps.', 5: 'Criterion A is addressed comprehensively with validated evidence and clear reasoning.' } },
+          { id: 'b', label: 'Criterion B', weight: 40, anchors: { 1: 'No relevant evidence is provided for criterion B.', 2: 'Some relevant evidence is present but important gaps remain for criterion B.', 3: 'Criterion B is adequately addressed with a coherent but incomplete rationale.', 4: 'Criterion B is strongly addressed with relevant evidence and only minor gaps.', 5: 'Criterion B is addressed comprehensively with validated evidence and clear reasoning.' } },
         ],
       },
     },
@@ -1513,7 +1513,7 @@ test('assessment review rejects missing criterion-level evidence', async () => {
     'assessmentCalibrationSessions/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.1.0', participantUids: ['emp-1'], status: 'published' },
     'assessmentCalibrationAttendance/5996e2b1e3829a7dc0b44ab2613fc0cd30496b3c6a72f4013a2b57e22d2b4264': { id: '5996e2b1e3829a7dc0b44ab2613fc0cd30496b3c6a72f4013a2b57e22d2b4264', sessionId: 'cal-session-001', participantUid: 'emp-1', attestationType: 'participant_self_attestation' },
     'assessmentCalibrationExampleReviews/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.1.0', overallStatus: 'approved' },
-    [`assessmentSubmissions/${submissionId}`]: { id: submissionId, opportunityId: 'opp-rubric-incomplete', studentId: 'stu-1', employerId: 'emp-1', campaignId: 'camp-1', responseHash, status: 'pending_human_review', templateId: 'sample', rubricSnapshot: { version: '1.0.0', criteria: [{ id: 'a', weight: 100 }] } },
+    [`assessmentSubmissions/${submissionId}`]: { id: submissionId, opportunityId: 'opp-rubric-incomplete', studentId: 'stu-1', employerId: 'emp-1', campaignId: 'camp-1', responseHash, status: 'pending_human_review', templateId: 'sample', rubricSnapshot: { version: '1.1.0', criteria: [{ id: 'a', weight: 100, anchors: { 1: 'No relevant evidence is provided for criterion A.', 2: 'Some relevant evidence is present but important gaps remain.', 3: 'Criterion A is adequately addressed with a coherent but incomplete rationale.', 4: 'Criterion A is strongly addressed with relevant evidence and only minor gaps.', 5: 'Criterion A is addressed comprehensively with validated evidence and clear reasoning.' } }] } },
   });
   await assert.rejects(() => backend.executeRecruitmentTransition({
     actorUid: 'emp-1', requestId: 'rubric-review-incomplete', action: 'REVIEW_ASSESSMENT',
@@ -1536,7 +1536,7 @@ test('only super admin can publish a calibration session for an exact rubric ver
   const writes = JSON.parse(String(commit?.init?.body)).writes;
   const session = writes.find((write: any) => String(write.update?.name || '').endsWith('/assessmentCalibrationSessions/cal-session-002'));
   assert.equal(session.update.fields.status.stringValue, 'published');
-  assert.equal(session.update.fields.rubricVersion.stringValue, '1.0.0');
+  assert.equal(session.update.fields.rubricVersion.stringValue, '1.1.0');
 });
 
 test('calibration attendance is self-attested only by a listed verified employer participant', async () => {
