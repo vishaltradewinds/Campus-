@@ -1,6 +1,25 @@
 import { auth } from './firebase';
 
-export type RecruitmentTransitionAction = 'CREATE_REQUIREMENT_CAMPAIGN' | 'SEND_CALLS' | 'RESPOND_CALL' | 'ACTIVATE_STUDENTS' | 'SUBMIT_CONSENT' | 'UPDATE_CONSENT_SCOPE' | 'GLOBAL_CONSENT' | 'ADVANCE_CANDIDATE_STAGE';
+export type RecruitmentTransitionAction =
+  | 'CREATE_REQUIREMENT_CAMPAIGN'
+  | 'SEND_CALLS'
+  | 'RESPOND_CALL'
+  | 'RESOLVE_CALL_COUNTER'
+  | 'PUBLISH_ASSESSMENT_CALIBRATION_SESSION'
+  | 'RECORD_CALIBRATION_ATTENDANCE'
+  | 'REVIEW_CALIBRATION_EXAMPLES'
+  | 'REVIEW_ASSESSMENT'
+  | 'SUBMIT_ASSESSMENT_SAFEGUARD_REQUEST'
+  | 'RESOLVE_ASSESSMENT_APPEAL'
+  | 'RESOLVE_ASSESSMENT_ACCOMMODATION'
+  | 'RECORD_ASSESSMENT_ACCOMMODATION_FULFILMENT'
+  | 'CONFIRM_ASSESSMENT_ACCOMMODATION_FULFILMENT'
+  | 'RESOLVE_ASSESSMENT_ACCOMMODATION_DISPUTE'
+  | 'ACTIVATE_STUDENTS'
+  | 'SUBMIT_CONSENT'
+  | 'UPDATE_CONSENT_SCOPE'
+  | 'GLOBAL_CONSENT'
+  | 'ADVANCE_CANDIDATE_STAGE';
 
 export async function executeTrustedRecruitmentTransition(action: RecruitmentTransitionAction, payload: Record<string, any>, requestId: string = crypto.randomUUID()) {
   if (!auth.currentUser) throw new Error('Authentication is required.');
