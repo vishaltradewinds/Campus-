@@ -342,9 +342,9 @@ test('candidate profile reads require a verified employer and current campaign c
   await seed({
     'students/student-profile-boundary': {
       id: 'student-profile-boundary',
-      campaignConsents: { 'campaign-profile-boundary': { status: 'approved', employerId: uid } },
+      campaignConsents: { 'campaign-profile-boundary': { status: 'approved', employerId: uid, updatedAt: '2026-12-25T00:00:00.000Z' } },
     },
-    'candidateProfiles/profile-boundary': { studentId: 'student-profile-boundary', employerId: uid, campaignId: 'campaign-profile-boundary', name: 'Candidate' },
+    'candidateProfiles/profile-boundary': { studentId: 'student-profile-boundary', employerId: uid, campaignId: 'campaign-profile-boundary', consentUpdatedAt: '2026-12-25T00:00:00.000Z', name: 'Candidate' },
     'offers/offer-profile-boundary': { id: 'offer-profile-boundary', studentId: 'student-profile-boundary', employerId: uid, campaignId: 'campaign-profile-boundary', salaryLPA: 9 },
   });
 
@@ -411,7 +411,7 @@ test('employer opportunity reads are blocked until the student explicitly consen
   });
   await assertSucceeds(getDoc(doc(employerDb, 'campaigns', 'campaign-with-legacy-candidate-data')));
   await assertSucceeds(getDoc(doc(employerDb, 'opportunities', 'opportunity-pre-consent')));
-  const visible = await assertSucceeds(getDocs(query(collection(employerDb, 'opportunities'), where('employerId', '==', uid))));
+  const visible = await assertSucceeds(getDocs(query(collection(employerDb, 'opportunities'), where('employerId', '==', uid), where('studentId', '==', 'student-opportunity-boundary'))));
   assert.equal(visible.size, 1);
 
   await testEnv.withSecurityRulesDisabled(async context => {
@@ -464,6 +464,7 @@ test('assessment safeguard cases are readable only by the subject candidate and 
   await seed({
     'assessmentSafeguardCases/case-privacy-001': { id: 'case-privacy-001', studentId: 'student-case-owner', employerId: 'employer-case-owner', requestType: 'appeal', status: 'submitted' },
     'employers/employer-case-owner': { id: 'employer-case-owner', verificationStatus: 'verified' },
+    'users/admin-case-owner': { id: 'admin-case-owner', role: 'super_admin' },
   });
   const studentDb = roleContext('student-case-owner', 'student').firestore();
   const otherStudentDb = roleContext('student-case-other', 'student').firestore();
@@ -483,6 +484,7 @@ test('calibration attendance and shared-example reviews are restricted to listed
     'assessmentCalibrationExampleReviews/calibration-access-001': { id: 'calibration-access-001', sessionId: 'calibration-access-001', overallStatus: 'approved' },
     'employers/calibration-access-participant': { id: 'calibration-access-participant', verificationStatus: 'verified' },
     'employers/calibration-access-outsider': { id: 'calibration-access-outsider', verificationStatus: 'verified' },
+    'users/calibration-access-admin': { id: 'calibration-access-admin', role: 'super_admin' },
   });
   const participantDb = roleContext('calibration-access-participant', 'employer').firestore();
   const outsiderDb = roleContext('calibration-access-outsider', 'employer').firestore();
@@ -519,6 +521,7 @@ test('calibration sessions are readable only by verified listed employer partici
     'assessmentCalibrationSessions/calibration-privacy-001': { id: 'calibration-privacy-001', participantUids: ['calibration-participant'], status: 'published' },
     'employers/calibration-participant': { id: 'calibration-participant', verificationStatus: 'verified' },
     'employers/calibration-outsider': { id: 'calibration-outsider', verificationStatus: 'verified' },
+    'users/calibration-admin': { id: 'calibration-admin', role: 'super_admin' },
   });
   const participantDb = roleContext('calibration-participant', 'employer').firestore();
   const outsiderDb = roleContext('calibration-outsider', 'employer').firestore();
