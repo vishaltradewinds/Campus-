@@ -217,6 +217,20 @@ test('joining is the placement outcome; accepting an offer does not mark the stu
 });
 
 
+test('every published assessment rubric defines five observable scoring anchors per criterion', async () => {
+  const catalog = await import('../src/lib/assessmentRubrics.js');
+  for (const templateId of Object.keys(catalog.ASSESSMENT_RUBRICS)) {
+    const rubric = catalog.getAssessmentRubric(templateId);
+    assert.equal(rubric.version, '1.1.0');
+    for (const criterion of rubric.criteria) {
+      for (const score of [1, 2, 3, 4, 5] as const) {
+        assert.equal(typeof criterion.anchors[score], 'string');
+        assert.ok(criterion.anchors[score].trim().length >= 20, `${templateId}/${criterion.id} is missing score ${score} anchor`);
+      }
+    }
+  }
+});
+
 test('canonical recruitment transition matrix accepts every permitted edge', async () => {
   const cases = [
     ['invited','assessment_pending','emp-1', { nextStage: 'assessment_pending' }],
