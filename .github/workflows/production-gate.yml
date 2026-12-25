@@ -3,7 +3,7 @@ name: NexusTalent Production Gate
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, security/payment-integrity]
 
 jobs:
   quality-gate:
