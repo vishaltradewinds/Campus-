@@ -7,7 +7,7 @@ import { quoteHiringCampaign } from "./src/lib/commercial";
 import { razorpayWebhookDigest, verifyRazorpayWebhookSignature } from "./src/lib/paymentSecurity";
 import { z } from "zod";
 import { parseMatchInsightsJson } from "./src/lib/matchInsights";
-import { provisionCandidateProjection, getAuthorizedMatchInsightContext, getAuthorizedAssessmentSubmission, executeRecruitmentTransition, executeTrustedProfileMutation, proposeUserRoleChange, approveUserRoleChange, submitCareerEvidence, reserveCommercialOrder, completeCommercialOrder, proposeCommercialOrderReconciliation, approveCommercialOrderReconciliation, authorizeCommercialReconciliationAdmin, authorizeCommercialCampaign, authorizeEmployerDemandParsing, recordRazorpayWebhook, type CommercialOrderProviderEvidence, type RecruitmentTransitionAction, type TrustedProfileMutationAction } from "./server/trustedBackend";
+import { provisionCandidateProjection, getAuthorizedMatchInsightContext, getAuthorizedAssessmentSubmission, executeRecruitmentTransition, executeTrustedProfileMutation, proposeUserRoleChange, approveUserRoleChange, cancelUserRoleChangeProposal, submitCareerEvidence, reserveCommercialOrder, completeCommercialOrder, proposeCommercialOrderReconciliation, approveCommercialOrderReconciliation, authorizeCommercialReconciliationAdmin, authorizeCommercialCampaign, authorizeEmployerDemandParsing, recordRazorpayWebhook, type CommercialOrderProviderEvidence, type RecruitmentTransitionAction, type TrustedProfileMutationAction } from "./server/trustedBackend";
 import { applyBaselineSecurityHeaders } from "./server/securityHeaders";
 import { safeErrorCode } from "./src/lib/safeError";
 import { createFirebaseIdTokenMiddleware } from "./server/authMiddleware";
@@ -195,6 +195,13 @@ app.post("/api/admin/identity/role-change/propose", rateLimit, verifyFirebaseIdT
  try{const identity=res.locals.identity as VerifiedIdentity;const result=await proposeUserRoleChange({actorUid:identity.uid,...parsed.data});return res.status(result.replayed?200:202).json({success:true,...result});}
  catch(error){const message=String(error);if(message.includes('authorization')||message.includes('Super-admin'))return res.status(403).json({error:message});if(message.includes('not found'))return res.status(404).json({error:message});return res.status(409).json({error:message});}
 });
+app.post("/api/admin/identity/role-change/cancel", rateLimit, verifyFirebaseIdToken, async (req,res)=>{
+ const schema=z.object({lifecycleRequestId:z.string().regex(/^[a-f0-9]{64}$/)});
+ const parsed=schema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:"lifecycleRequestId is required"});
+ try{const identity=res.locals.identity as VerifiedIdentity;const result=await cancelUserRoleChangeProposal({actorUid:identity.uid,requestId:parsed.data.lifecycleRequestId});return res.status(200).json({success:true,...result});}
+ catch(error){const message=String(error);if(message.includes('authorization')||message.includes('Only the proposing administrator'))return res.status(403).json({error:message});if(message.includes('not found'))return res.status(404).json({error:message});return res.status(409).json({error:message});}
+});
+
 app.post("/api/admin/identity/role-change/approve", rateLimit, verifyFirebaseIdToken, async (req,res)=>{
  const schema=z.object({lifecycleRequestId:z.string().regex(/^[a-f0-9]{64}$/)});
  const parsed=schema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:"lifecycleRequestId is required"});
