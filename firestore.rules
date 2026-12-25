@@ -4,7 +4,7 @@ service cloud.firestore {
     function isAuthenticated() { return request.auth != null; }
     function isOwner(userId) { return isAuthenticated() && request.auth.uid == userId; }
     function hasUserRecord() { return isAuthenticated() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
-    function getUserRole() { return hasUserRecord() ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', null) : request.auth.token.get('role', null); }
+    function getUserRole() { return hasUserRecord() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('identityClaimsStatus', 'synchronized') == 'pending' ? null : (hasUserRecord() ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', null) : request.auth.token.get('role', null)); }
     function hasRole(role) { return isAuthenticated() && getUserRole() == role; }
     function isSuperAdmin() { return hasUserRecord() && getUserRole() == 'super_admin'; }
     function isVerifiedEmployer() {
