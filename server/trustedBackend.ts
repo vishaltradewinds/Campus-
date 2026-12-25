@@ -128,9 +128,7 @@ export async function executeTrustedProfileMutation(input:TrustedProfileMutation
      writes.push({name:nameOf('students',id),data:student}); ids.push(id); break;
     }
     case 'PROVISION_USER_ROLE':{
-     admin(); const id=String(p.targetUid||''); const target=await must('users',id); if(!['employer','institution','student','simulation','super_admin'].includes(p.targetRole))throw new Error('Invalid user role');
-     if(target.role==='super_admin'||p.targetRole==='super_admin')throw new Error('Super-admin role changes require the audited Firebase Admin identity lifecycle; legacy role mutation is disabled');
-     writes.push({name:nameOf('users',id),data:{...target,role:p.targetRole,updatedAt:now}}); ids.push(id); break;
+     throw new Error('Direct role mutation is disabled; use the two-administrator Firebase Admin identity lifecycle');
     }
     case 'REVIEW_CAREER_EVIDENCE':{
      admin(); const id=String(p.evidenceId||''),next=String(p.status); const evidence=await must('careerEvidence',id);
