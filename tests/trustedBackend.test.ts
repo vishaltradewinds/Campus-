@@ -1007,6 +1007,55 @@ test('identity role change proposal requires a super-admin and records dual-cont
 });
 
 
+test('identity role proposal records a seven-day approval expiry', async () => {
+  const calls = installMock({ 'users/admin-1': { role: 'super_admin' }, 'users/target-1': { role: 'student' } });
+  await backend.proposeUserRoleChange({ actorUid: 'admin-1', requestId: 'role-expiry-001', targetUid: 'target-1', targetRole: 'employer' });
+  const commit = calls.find(c => c.url.includes(':commit'));
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  const proposal = writes.find((w: any) => w.update.name.includes('/adminIdentityLifecycleRequests/'));
+  const expiry = new Date(proposal.update.fields.expiresAt.timestampValue).getTime();
+  const created = new Date(proposal.update.fields.createdAt.timestampValue).getTime();
+  assert.ok(expiry > created);
+  assert.ok(expiry - created >= 7 * 24 * 60 * 60 * 1000 - 1000);
+  assert.ok(expiry - created <= 7 * 24 * 60 * 60 * 1000 + 1000);
+});
+
+test('expired identity role proposal is terminally expired and cannot be approved', async () => {
+  const crypto = await import('node:crypto');
+  const requestId = crypto.createHash('sha256').update('admin-1:role-expired-001').digest('hex');
+  const calls = installMock({
+    'users/admin-2': { role: 'super_admin' },
+    ['adminIdentityLifecycleRequests/' + requestId]: { id: requestId, actorUid: 'admin-1', targetUid: 'target-1', previousRole: 'student', targetRole: 'employer', status: 'pending_approval', expiresAt: new Date(Date.now() - 1000).toISOString() },
+  });
+  const result = await backend.approveUserRoleChange({ approverUid: 'admin-2', requestId });
+  assert.equal(result.status, 'expired');
+  const commit = calls.filter(c => c.url.includes(':commit')).at(-1);
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  assert.equal(writes.some((w: any) => w.update.name.includes('/adminIdentityLifecycleRequests/') && w.update.fields.status.stringValue === 'expired'), true);
+  assert.equal(writes.some((w: any) => w.update.name.includes('/auditEvents/') && w.update.fields.action.stringValue === 'USER_ROLE_CHANGE_EXPIRED'), true);
+  assert.equal(calls.some(c => c.url.endsWith('accounts:update')), false);
+});
+
+test('only the proposer can cancel a pending identity role proposal', async () => {
+  const crypto = await import('node:crypto');
+  const requestId = crypto.createHash('sha256').update('admin-1:role-cancel-001').digest('hex');
+  const docs = {
+    'users/admin-1': { role: 'super_admin' },
+    'users/admin-2': { role: 'super_admin' },
+    ['adminIdentityLifecycleRequests/' + requestId]: { id: requestId, actorUid: 'admin-1', targetUid: 'target-1', previousRole: 'student', targetRole: 'employer', status: 'pending_approval', expiresAt: new Date(Date.now() + 86400000).toISOString() },
+  };
+  const unauthorized = installMock(docs);
+  await assert.rejects(() => backend.cancelUserRoleChangeProposal({ actorUid: 'admin-2', requestId }), /Only the proposing administrator/);
+  assert.equal(unauthorized.some(c => c.url.includes(':commit')), false);
+  const calls = installMock(docs);
+  const result = await backend.cancelUserRoleChangeProposal({ actorUid: 'admin-1', requestId });
+  assert.equal(result.status, 'cancelled');
+  const commit = calls.find(c => c.url.includes(':commit'));
+  const writes = JSON.parse(String(commit?.init?.body)).writes;
+  assert.equal(writes.some((w: any) => w.update.name.includes('/adminIdentityLifecycleRequests/') && w.update.fields.status.stringValue === 'cancelled'), true);
+  assert.equal(writes.some((w: any) => w.update.name.includes('/auditEvents/') && w.update.fields.action.stringValue === 'USER_ROLE_CHANGE_CANCELLED'), true);
+});
+
 test('identity role proposal rejects requestId reuse with a changed target or role', async () => {
   const crypto = await import('node:crypto');
   const requestId = 'role-propose-reuse';
