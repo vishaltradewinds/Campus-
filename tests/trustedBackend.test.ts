@@ -1151,7 +1151,7 @@ test('identity lifecycle refuses completion when Firestore role changes during A
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
     if (String(input).endsWith('accounts:update')) {
-      docs['users/target-1'] = { ...docs['users/target-1'], role: 'student' };
+      docs['users/target-1'] = { ...docs['users/target-1'], role: 'student', identityClaimsStatus: 'synchronized' };
     }
     return originalFetch(input, init);
   };
