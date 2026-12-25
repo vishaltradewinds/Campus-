@@ -209,12 +209,33 @@ export async function proposeUserRoleChange(input:{actorUid:string;requestId:str
    if(target.role==='super_admin')throw new Error('Super-admin role changes remain disabled');
    const id=hash([input.actorUid,input.requestId].join(':')),path=nameOf('adminIdentityLifecycleRequests',id),existing=await readTx(path,t);
    if(existing){if(existing.actorUid!==input.actorUid||existing.targetUid!==input.targetUid||existing.targetRole!==input.targetRole||existing.requestId!==input.requestId)throw new Error('Identity lifecycle request ID was already used');await rollback(t);return {lifecycleRequestId:id,status:existing.status,replayed:true};}
-   const now=new Date().toISOString(),eventId=hash(id+':PROPOSED');
-   await commit(t,[{name:path,data:{id,actorUid:input.actorUid,requestId:input.requestId,targetUid:input.targetUid,previousRole:target.role,targetRole:input.targetRole,status:'pending_approval',createdAt:now}},{name:nameOf('auditEvents',eventId),data:{eventId,action:'USER_ROLE_CHANGE_PROPOSED',actorUid:input.actorUid,targetUid:input.targetUid,previousRole:target.role,targetRole:input.targetRole,timestamp:now,immutable:true}}]);
+   const now=new Date().toISOString(),expiresAt=new Date(Date.now()+7*24*60*60*1000).toISOString(),eventId=hash(id+':PROPOSED');
+   await commit(t,[{name:path,data:{id,actorUid:input.actorUid,requestId:input.requestId,targetUid:input.targetUid,previousRole:target.role,targetRole:input.targetRole,status:'pending_approval',createdAt:now,expiresAt}},{name:nameOf('auditEvents',eventId),data:{eventId,action:'USER_ROLE_CHANGE_PROPOSED',actorUid:input.actorUid,targetUid:input.targetUid,previousRole:target.role,targetRole:input.targetRole,timestamp:now,expiresAt,immutable:true}}]);
    return {lifecycleRequestId:id,status:'pending_approval' as const,replayed:false};
   }catch(e){await rollback(t);throw e;}
  });
 }
+export async function cancelUserRoleChangeProposal(input:{actorUid:string;requestId:string}){
+ return firebaseIdTokenContext.run('',async()=>{
+  if(!RE.test(input.requestId))throw new Error('Invalid identity lifecycle request ID');
+  const t=await begin();try{
+   const actor=await readTx(nameOf('users',input.actorUid),t);
+   if(!actor||actor.role!=='super_admin')throw new Error('Super admin authorization is required');
+   const path=nameOf('adminIdentityLifecycleRequests',input.requestId),proposal=await readTx(path,t);
+   if(!proposal)throw new Error('Identity lifecycle proposal was not found');
+   if(proposal.actorUid!==input.actorUid)throw new Error('Only the proposing administrator may cancel this proposal');
+   if(proposal.status==='cancelled'||proposal.status==='expired'){await rollback(t);return {lifecycleRequestId:input.requestId,status:proposal.status as 'cancelled'|'expired',replayed:true};}
+   if(proposal.status!=='pending_approval')throw new Error('Only a proposal awaiting approval may be cancelled');
+   const expiry=Date.parse(String(proposal.expiresAt||'')),now=new Date().toISOString();
+   const status=!Number.isFinite(expiry)||expiry<=Date.now()?'expired':'cancelled';
+   const action=status==='expired'?'USER_ROLE_CHANGE_EXPIRED':'USER_ROLE_CHANGE_CANCELLED';
+   const eventId=hash(input.requestId+':'+(status==='expired'?'EXPIRED':'CANCELLED'));
+   await commit(t,[{name:path,data:{...proposal,status,...(status==='expired'?{expiredAt:now,expiryReason:'approval_window_elapsed_or_missing'}:{cancelledAt:now,cancelledBy:input.actorUid})}},{name:nameOf('auditEvents',eventId),data:{eventId,action,actorUid:input.actorUid,targetUid:proposal.targetUid,timestamp:now,immutable:true}}]);
+   return {lifecycleRequestId:input.requestId,status,replayed:false};
+  }catch(e){await rollback(t);throw e;}
+ });
+}
+
 export async function approveUserRoleChange(input:{approverUid:string;requestId:string}){
  return firebaseIdTokenContext.run('',async()=>{
   if(!RE.test(input.requestId))throw new Error('Invalid identity lifecycle request ID');
@@ -227,6 +248,12 @@ export async function approveUserRoleChange(input:{approverUid:string;requestId:
    if(proposal.actorUid===input.approverUid)throw new Error('Identity proposer and approver must be different administrators');
    if(proposal.status==='completed'){await rollback(t);return {lifecycleRequestId:input.requestId,status:'completed' as const,replayed:true};}
    if(proposal.status==='pending_approval'){
+    const expiry=Date.parse(String(proposal.expiresAt||''));
+    if(!Number.isFinite(expiry)||expiry<=Date.now()){
+     const now=new Date().toISOString(),eventId=hash(input.requestId+':EXPIRED');
+     await commit(t,[{name:path,data:{...proposal,status:'expired',expiredAt:now,expiryReason:'approval_window_elapsed_or_missing'}},{name:nameOf('auditEvents',eventId),data:{eventId,action:'USER_ROLE_CHANGE_EXPIRED',actorUid:input.approverUid,proposedBy:proposal.actorUid,targetUid:proposal.targetUid,timestamp:now,immutable:true}}]);
+     return {lifecycleRequestId:input.requestId,status:'expired' as const,replayed:false};
+    }
     target=await readTx(nameOf('users',proposal.targetUid),t);
     if(!target||target.role!==proposal.previousRole)throw new Error('Target role changed after proposal; create a new request');
     if(target.role==='super_admin'||!['student','institution','employer'].includes(proposal.targetRole))throw new Error('Super-admin role changes remain disabled');
