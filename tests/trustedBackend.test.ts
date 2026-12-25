@@ -751,6 +751,63 @@ test('Razorpay webhook quarantines wrong order IDs and currency mismatches', asy
 });
 
 
+test('delayed payment.authorized cannot downgrade a paid invoice or campaign charge', async () => {
+  const { createHash } = await import('node:crypto');
+  const orderId = 'order-stale-authorized';
+  const indexId = createHash('sha256').update(orderId).digest('hex');
+  const calls = installMock({
+    [`razorpayOrderIndex/${indexId}`]: { providerOrderId: orderId, invoiceId: 'inv-stale-authorized' },
+    'invoices/inv-stale-authorized': { id: 'inv-stale-authorized', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: orderId, amountMinor: 450000, currency: 'INR', status: 'paid', lastPaymentId: 'pay-captured', campaignId: 'camp-stale' },
+    'campaignCharges/inv-stale-authorized': { id: 'inv-stale-authorized', status: 'paid' },
+  });
+  const result = await backend.recordRazorpayWebhook({ eventId: 'evt-stale-authorized', eventType: 'payment.authorized', orderId, paymentId: 'pay-captured', status: 'authorized', amountMinor: 450000, currency: 'INR' });
+  assert.deepEqual(result, { replayed: false, quarantined: false });
+  const body = JSON.parse(String(calls.find(c => c.url.includes(':commit'))?.init?.body));
+  assert.equal(body.writes.some((w: any) => w.update.name.endsWith('/invoices/inv-stale-authorized')), false);
+  assert.equal(body.writes.some((w: any) => w.update.name.endsWith('/campaignCharges/inv-stale-authorized')), false);
+});
+
+test('delayed payment.failed cannot downgrade a paid invoice', async () => {
+  const { createHash } = await import('node:crypto');
+  const orderId = 'order-stale-failed';
+  const indexId = createHash('sha256').update(orderId).digest('hex');
+  const calls = installMock({
+    [`razorpayOrderIndex/${indexId}`]: { providerOrderId: orderId, invoiceId: 'inv-stale-failed' },
+    'invoices/inv-stale-failed': { id: 'inv-stale-failed', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: orderId, amountMinor: 450000, currency: 'INR', status: 'paid' },
+  });
+  await backend.recordRazorpayWebhook({ eventId: 'evt-stale-failed', eventType: 'payment.failed', orderId, paymentId: 'pay-old-attempt', status: 'failed', amountMinor: 450000, currency: 'INR' });
+  const body = JSON.parse(String(calls.find(c => c.url.includes(':commit'))?.init?.body));
+  assert.equal(body.writes.some((w: any) => w.update.name.endsWith('/invoices/inv-stale-failed')), false);
+});
+
+test('late payment.captured cannot erase a completed refund', async () => {
+  const { createHash } = await import('node:crypto');
+  const orderId = 'order-late-capture-refunded';
+  const indexId = createHash('sha256').update(orderId).digest('hex');
+  const calls = installMock({
+    [`razorpayOrderIndex/${indexId}`]: { providerOrderId: orderId, invoiceId: 'inv-late-capture-refunded' },
+    'invoices/inv-late-capture-refunded': { id: 'inv-late-capture-refunded', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: orderId, amountMinor: 450000, currency: 'INR', status: 'refunded', refundedAmountMinor: 450000 },
+  });
+  await backend.recordRazorpayWebhook({ eventId: 'evt-late-capture-refunded', eventType: 'payment.captured', orderId, paymentId: 'pay-late-capture', status: 'captured', amountMinor: 450000, currency: 'INR' });
+  const body = JSON.parse(String(calls.find(c => c.url.includes(':commit'))?.init?.body));
+  assert.equal(body.writes.some((w: any) => w.update.name.endsWith('/invoices/inv-late-capture-refunded')), false);
+});
+
+test('unknown payment event is recorded without mutating invoice or campaign charge', async () => {
+  const { createHash } = await import('node:crypto');
+  const orderId = 'order-unknown-payment-event';
+  const indexId = createHash('sha256').update(orderId).digest('hex');
+  const calls = installMock({
+    [`razorpayOrderIndex/${indexId}`]: { providerOrderId: orderId, invoiceId: 'inv-unknown-payment-event' },
+    'invoices/inv-unknown-payment-event': { id: 'inv-unknown-payment-event', ownerUid: 'emp-pay', provider: 'razorpay', providerOrderId: orderId, amountMinor: 450000, currency: 'INR', status: 'issued', campaignId: 'camp-unknown' },
+    'campaignCharges/inv-unknown-payment-event': { id: 'inv-unknown-payment-event', status: 'pending' },
+  });
+  await backend.recordRazorpayWebhook({ eventId: 'evt-unknown-payment-event', eventType: 'payment.pending', orderId, paymentId: 'pay-pending', status: 'authorized', amountMinor: 450000, currency: 'INR' });
+  const body = JSON.parse(String(calls.find(c => c.url.includes(':commit'))?.init?.body));
+  assert.equal(body.writes.some((w: any) => w.update.name.endsWith('/invoices/inv-unknown-payment-event')), false);
+  assert.equal(body.writes.some((w: any) => w.update.name.endsWith('/campaignCharges/inv-unknown-payment-event')), false);
+});
+
 test('verified refund webhook transitions a paid invoice to refunded', async () => {
   const { createHash } = await import('node:crypto');
   const indexId = createHash('sha256').update('order-refund-1').digest('hex');
