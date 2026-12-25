@@ -106,6 +106,14 @@ test('AI demand parsing authorization permits employers only using the caller to
   await assert.rejects(() => backend.authorizeEmployerDemandParsing('missing-ai', 'missing-firebase-token'), /Only an employer/);
 });
 
+test('trusted backend denies legacy active role while identity claims are pending', async () => {
+  installMock({ 'users/pending-employer-legacy': { role: 'employer', identityClaimsStatus: 'pending' } });
+  await assert.rejects(
+    () => backend.authorizeEmployerDemandParsing('pending-employer-legacy', 'pending-firebase-token'),
+    /Only an employer/
+  );
+});
+
 test('AI match context is sourced from campaign and consent-filtered student records', async () => {
   const calls = installMock({
     'users/emp-ai': { role: 'employer' },
