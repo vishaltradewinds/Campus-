@@ -766,7 +766,7 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     const sessionId=String(p.sessionId||'').trim(),reviews=Array.isArray(p.exampleReviews)?p.exampleReviews:[];
     if(!RE.test(sessionId))throw new Error('A valid calibration session ID is required');
     const session=await must('assessmentCalibrationSessions',sessionId);
-    if(session.status!=='published'||!Array.isArray(session.sharedExampleRefs)||new Set(session.sharedExampleRefs).size!==session.sharedExampleRefs.length||reviews.length!==session.sharedExampleRefs.length||new Set(reviews.map((item:any)=>item?.exampleRef)).size!==reviews.length)throw new Error('Every published shared example must receive an independent quality review');
+    if(session.status!=='published'||!session.facilitatorUid||session.facilitatorUid===input.actorUid||!Array.isArray(session.sharedExampleRefs)||new Set(session.sharedExampleRefs).size!==session.sharedExampleRefs.length||reviews.length!==session.sharedExampleRefs.length||new Set(reviews.map((item:any)=>item?.exampleRef)).size!==reviews.length)throw new Error('Calibration example review requires a distinct reviewer who is not the session facilitator and the exact complete reference set');
     const normalized=session.sharedExampleRefs.map((ref:string)=>{
       const item=reviews.find((entry:any)=>entry?.exampleRef===ref),decision=String(item?.decision||''),notes=String(item?.notes||'').trim();
       if(!['accepted','rework_required'].includes(decision)||notes.length<20||notes.length>1000)throw new Error('Each shared example requires an accepted/rework decision and 20–1,000 characters of review notes');
@@ -808,7 +808,7 @@ export async function executeRecruitmentTransition(input:RecruitmentTransitionRe
     const normalizedScores=rubric.criteria.map((criterion:any)=>{
       const entry=suppliedScores.find((candidate:any)=>candidate?.criterionId===criterion.id);
       const score=Number(entry?.score),evidenceNotes=String(entry?.evidenceNotes||'').trim();
-      if(!Number.isInteger(score)||score<1||score>5||evidenceNotes.length<10||evidenceNotes.length>1000)throw new Error('Each assessment criterion requires a 1–5 anchored score and at least 10 characters of evidence notes');
+      if(!Number.isInteger(score)||score<1||score>5||typeof criterion.anchors?.[score as 1|2|3|4|5]!=='string'||criterion.anchors[score as 1|2|3|4|5].trim().length<20||evidenceNotes.length<10||evidenceNotes.length>1000)throw new Error('Each assessment criterion requires a score with a published five-level anchor and at least 10 characters of evidence notes');
       return {criterionId:criterion.id,score,evidenceNotes,weight:criterion.weight};
     });
     const weightTotal=normalizedScores.reduce((sum:number,entry:any)=>sum+Number(entry.weight||0),0);
