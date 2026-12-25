@@ -68,7 +68,7 @@ async function postAdminIdentityAction(path: string, body: Record<string, string
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `Identity lifecycle request failed (${response.status})`);
-  return data as { success: true; lifecycleRequestId: string; status: 'pending_approval' | 'claims_pending' | 'completed'; replayed: boolean };
+  return data as { success: true; lifecycleRequestId: string; status: 'pending_approval' | 'claims_pending' | 'completed' | 'cancelled' | 'expired'; expiresAt?: string | null; replayed: boolean };
 }
 
 export function proposeAdminRoleChange(targetUid: string, targetRole: AdminRole, requestId: string = crypto.randomUUID()) {
@@ -79,4 +79,9 @@ export function proposeAdminRoleChange(targetUid: string, targetRole: AdminRole,
 export function approveAdminRoleChange(lifecycleRequestId: string) {
   if (!/^[a-f0-9]{64}$/.test(lifecycleRequestId)) throw new Error('Enter a valid 64-character lifecycle request ID.');
   return postAdminIdentityAction('/api/admin/identity/role-change/approve', { lifecycleRequestId });
+}
+
+export function cancelAdminRoleChange(lifecycleRequestId: string) {
+  if (!/^[a-f0-9]{64}$/.test(lifecycleRequestId)) throw new Error('Enter a valid 64-character lifecycle request ID.');
+  return postAdminIdentityAction('/api/admin/identity/role-change/cancel', { lifecycleRequestId });
 }
