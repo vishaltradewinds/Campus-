@@ -1497,8 +1497,10 @@ export const EmployerPortal: React.FC = () => {
                     <div key={criterion.id} className="border-t border-slate-200 pt-2">
                       <div className="text-xs font-bold text-slate-800">{criterion.label} · {criterion.weight}%</div>
                       <div className="mt-1 grid grid-cols-1 gap-1 text-[11px] text-slate-600">
-                        <p><strong>1 — Limited:</strong> {criterion.anchors[1]}</p>
+                        <p><strong>1 — Insufficient:</strong> {criterion.anchors[1]}</p>
+                        <p><strong>2 — Emerging:</strong> {criterion.anchors[2]}</p>
                         <p><strong>3 — Developing:</strong> {criterion.anchors[3]}</p>
+                        <p><strong>4 — Proficient:</strong> {criterion.anchors[4]}</p>
                         <p><strong>5 — Strong:</strong> {criterion.anchors[5]}</p>
                       </div>
                     </div>
@@ -1521,10 +1523,10 @@ export const EmployerPortal: React.FC = () => {
                   <label className="block text-xs font-mono font-bold">Criterion rating
                     <select value={assessmentCriterionScores[criterion.id]?.score || 0} onChange={(event) => setAssessmentCriterionScores((current) => ({ ...current, [criterion.id]: { ...(current[criterion.id] || { evidenceNotes: '' }), score: Number(event.target.value) } }))} className="w-full mt-1 p-2 border border-slate-300 bg-white">
                       <option value={0}>Select anchored rating</option>
-                      <option value={1}>1 — Limited</option>
-                      <option value={2}>2 — Between limited and developing</option>
+                      <option value={1}>1 — Insufficient</option>
+                      <option value={2}>2 — Emerging</option>
                       <option value={3}>3 — Developing</option>
-                      <option value={4}>4 — Between developing and strong</option>
+                      <option value={4}>4 — Proficient</option>
                       <option value={5}>5 — Strong</option>
                     </select>
                   </label>
