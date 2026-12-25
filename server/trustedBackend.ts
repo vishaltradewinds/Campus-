@@ -231,16 +231,16 @@ export async function approveUserRoleChange(input:{approverUid:string;requestId:
     if(!target||target.role!==proposal.previousRole)throw new Error('Target role changed after proposal; create a new request');
     if(target.role==='super_admin'||!['student','institution','employer'].includes(proposal.targetRole))throw new Error('Super-admin role changes remain disabled');
     const now=new Date().toISOString(),eventId=hash(input.requestId+':APPROVED');
-    await commit(t,[{name:nameOf('users',proposal.targetUid),data:{...target,role:proposal.targetRole,updatedAt:now,identityClaimsStatus:'pending'}},{name:path,data:{...proposal,status:'claims_pending',approverUid:input.approverUid,approvedAt:now}},{name:nameOf('auditEvents',eventId),data:{eventId,action:'USER_ROLE_CHANGE_APPROVED',actorUid:input.approverUid,proposedBy:proposal.actorUid,targetUid:proposal.targetUid,previousRole:proposal.previousRole,targetRole:proposal.targetRole,timestamp:now,immutable:true}}]);
+    await commit(t,[{name:nameOf('users',proposal.targetUid),data:{...target,role:'identity_change_pending',updatedAt:now,identityClaimsStatus:'pending'}},{name:path,data:{...proposal,status:'claims_pending',approverUid:input.approverUid,approvedAt:now}},{name:nameOf('auditEvents',eventId),data:{eventId,action:'USER_ROLE_CHANGE_APPROVED',actorUid:input.approverUid,proposedBy:proposal.actorUid,targetUid:proposal.targetUid,previousRole:proposal.previousRole,targetRole:proposal.targetRole,timestamp:now,immutable:true}}]);
    }else if(proposal.status!=='claims_pending'||proposal.approverUid!==input.approverUid)throw new Error('Identity lifecycle proposal is not awaiting this approver');
    await rollback(t);
   }catch(e){await rollback(t);throw e;}
   await syncFirebaseAuthRoleClaim(proposal.targetUid,proposal.targetRole);
   const finish=await begin();try{
    const path=nameOf('adminIdentityLifecycleRequests',input.requestId),latest=await readTx(path,finish),latestUser=await readTx(nameOf('users',proposal.targetUid),finish);
-   if(!latest||latest.status!=='claims_pending'||latest.approverUid!==input.approverUid||!latestUser||latestUser.role!==proposal.targetRole)throw new Error('Identity lifecycle state changed during Firebase Auth synchronization');
+   if(!latest||latest.status!=='claims_pending'||latest.approverUid!==input.approverUid||!latestUser||latestUser.role!=='identity_change_pending'||latestUser.identityClaimsStatus!=='pending')throw new Error('Identity lifecycle state changed during Firebase Auth synchronization');
    const now=new Date().toISOString(),eventId=hash(input.requestId+':COMPLETED');
-   await commit(finish,[{name:path,data:{...latest,status:'completed',completedAt:now}},{name:nameOf('users',proposal.targetUid),data:{...latestUser,identityClaimsStatus:'synchronized',identityClaimsUpdatedAt:now}},{name:nameOf('auditEvents',eventId),data:{eventId,action:'USER_ROLE_CHANGE_COMPLETED',actorUid:input.approverUid,proposedBy:proposal.actorUid,targetUid:proposal.targetUid,targetRole:proposal.targetRole,timestamp:now,immutable:true}}]);
+   await commit(finish,[{name:path,data:{...latest,status:'completed',completedAt:now}},{name:nameOf('users',proposal.targetUid),data:{...latestUser,role:proposal.targetRole,identityClaimsStatus:'synchronized',identityClaimsUpdatedAt:now}},{name:nameOf('auditEvents',eventId),data:{eventId,action:'USER_ROLE_CHANGE_COMPLETED',actorUid:input.approverUid,proposedBy:proposal.actorUid,targetUid:proposal.targetUid,targetRole:proposal.targetRole,timestamp:now,immutable:true}}]);
    return {lifecycleRequestId:input.requestId,status:'completed' as const,replayed:false};
   }catch(e){await rollback(finish);throw e;}
  });
