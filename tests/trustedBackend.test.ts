@@ -1008,7 +1008,7 @@ test('identity role change approval synchronizes Firebase claims and revokes ref
   const requestId = crypto.createHash('sha256').update('admin-1:role-propose-002').digest('hex');
   const calls = installMock({
     'users/admin-2': { role: 'super_admin' },
-    'users/target-1': { role: 'employer', identityClaimsStatus: 'pending' },
+    'users/target-1': { role: 'identity_change_pending', identityClaimsStatus: 'pending' },
     [`adminIdentityLifecycleRequests/${requestId}`]: {
       id: requestId, actorUid: 'admin-1', approverUid: 'admin-2', targetUid: 'target-1',
       previousRole: 'student', targetRole: 'employer', status: 'claims_pending'
@@ -1025,6 +1025,9 @@ test('identity role change approval synchronizes Firebase claims and revokes ref
   const commit = calls.filter(c => c.url.includes(':commit')).at(-1);
   const writes = JSON.parse(String(commit?.init?.body)).writes;
   assert.equal(writes.some((w: any) => w.update.name.includes('/adminIdentityLifecycleRequests/') && w.update.fields.status.stringValue === 'completed'), true);
+  const userWrite = writes.find((w: any) => w.update.name.includes('/users/target-1'));
+  assert.equal(userWrite?.update.fields.role.stringValue, 'employer');
+  assert.equal(userWrite?.update.fields.identityClaimsStatus.stringValue, 'synchronized');
 });
 
 test('legacy role mutation fails closed for every role change', async () => {
@@ -1056,7 +1059,7 @@ test('identity lifecycle fails closed when Firebase Auth account lookup fails', 
   const requestId = crypto.createHash('sha256').update('admin-1:role-lookup-failure').digest('hex');
   const calls = installMock({
     'users/admin-2': { role: 'super_admin' },
-    'users/target-1': { role: 'employer', identityClaimsStatus: 'pending' },
+    'users/target-1': { role: 'identity_change_pending', identityClaimsStatus: 'pending' },
     [`adminIdentityLifecycleRequests/${requestId}`]: {
       id: requestId, actorUid: 'admin-1', approverUid: 'admin-2', targetUid: 'target-1',
       previousRole: 'student', targetRole: 'institution', status: 'claims_pending'
@@ -1080,7 +1083,7 @@ test('identity lifecycle rejects malformed existing Firebase custom claims witho
   const requestId = crypto.createHash('sha256').update('admin-1:role-malformed-claims').digest('hex');
   installMock({
     'users/admin-2': { role: 'super_admin' },
-    'users/target-1': { role: 'employer', identityClaimsStatus: 'pending' },
+    'users/target-1': { role: 'identity_change_pending', identityClaimsStatus: 'pending' },
     [`adminIdentityLifecycleRequests/${requestId}`]: {
       id: requestId, actorUid: 'admin-1', approverUid: 'admin-2', targetUid: 'target-1',
       previousRole: 'student', targetRole: 'institution', status: 'claims_pending'
@@ -1105,7 +1108,7 @@ test('identity lifecycle rejects oversized custom claims without updating Auth',
   const requestId = crypto.createHash('sha256').update('admin-1:role-oversized-claims').digest('hex');
   installMock({
     'users/admin-2': { role: 'super_admin' },
-    'users/target-1': { role: 'employer', identityClaimsStatus: 'pending' },
+    'users/target-1': { role: 'identity_change_pending', identityClaimsStatus: 'pending' },
     [`adminIdentityLifecycleRequests/${requestId}`]: {
       id: requestId, actorUid: 'admin-1', approverUid: 'admin-2', targetUid: 'target-1',
       previousRole: 'student', targetRole: 'institution', status: 'claims_pending'
