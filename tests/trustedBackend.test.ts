@@ -1470,9 +1470,9 @@ test('assessment review requires every rubric criterion and computes the weighte
     },
     'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
     'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1' },
-    'assessmentCalibrationSessions/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.0.0', participantUids: ['emp-1'], status: 'published' },
+    'assessmentCalibrationSessions/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.1.0', participantUids: ['emp-1'], status: 'published' },
     'assessmentCalibrationAttendance/5996e2b1e3829a7dc0b44ab2613fc0cd30496b3c6a72f4013a2b57e22d2b4264': { id: '5996e2b1e3829a7dc0b44ab2613fc0cd30496b3c6a72f4013a2b57e22d2b4264', sessionId: 'cal-session-001', participantUid: 'emp-1', attestationType: 'participant_self_attestation' },
-    'assessmentCalibrationExampleReviews/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.0.0', overallStatus: 'approved' },
+    'assessmentCalibrationExampleReviews/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.1.0', overallStatus: 'approved' },
     [`assessmentSubmissions/${submissionId}`]: {
       id: submissionId, opportunityId: 'opp-rubric-review', studentId: 'stu-1', employerId: 'emp-1',
       campaignId: 'camp-1', responseHash, status: 'pending_human_review',
@@ -1510,9 +1510,9 @@ test('assessment review rejects missing criterion-level evidence', async () => {
     'opportunities/opp-rubric-incomplete': { id: 'opp-rubric-incomplete', employerId: 'emp-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'assessment_completed', assessmentEvidenceHash: responseHash, consentedAt: '2026-12-21T12:00:00.000Z' },
     'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
     'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1' },
-    'assessmentCalibrationSessions/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.0.0', participantUids: ['emp-1'], status: 'published' },
+    'assessmentCalibrationSessions/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.1.0', participantUids: ['emp-1'], status: 'published' },
     'assessmentCalibrationAttendance/5996e2b1e3829a7dc0b44ab2613fc0cd30496b3c6a72f4013a2b57e22d2b4264': { id: '5996e2b1e3829a7dc0b44ab2613fc0cd30496b3c6a72f4013a2b57e22d2b4264', sessionId: 'cal-session-001', participantUid: 'emp-1', attestationType: 'participant_self_attestation' },
-    'assessmentCalibrationExampleReviews/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.0.0', overallStatus: 'approved' },
+    'assessmentCalibrationExampleReviews/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.1.0', overallStatus: 'approved' },
     [`assessmentSubmissions/${submissionId}`]: { id: submissionId, opportunityId: 'opp-rubric-incomplete', studentId: 'stu-1', employerId: 'emp-1', campaignId: 'camp-1', responseHash, status: 'pending_human_review', templateId: 'sample', rubricSnapshot: { version: '1.0.0', criteria: [{ id: 'a', weight: 100 }] } },
   });
   await assert.rejects(() => backend.executeRecruitmentTransition({
@@ -1530,7 +1530,7 @@ test('only super admin can publish a calibration session for an exact rubric ver
   });
   await backend.executeRecruitmentTransition({
     actorUid: 'admin-1', requestId: 'publish-cal-001', action: 'PUBLISH_ASSESSMENT_CALIBRATION_SESSION',
-    payload: { sessionId: 'cal-session-002', templateId: 'eng-mech', rubricVersion: '1.0.0', sharedExampleRefs: ['example-pack-v1'], participantUids: ['emp-1'] },
+    payload: { sessionId: 'cal-session-002', templateId: 'eng-mech', rubricVersion: '1.1.0', sharedExampleRefs: ['example-pack-v1'], participantUids: ['emp-1'] },
   });
   const commit = calls.find(call => call.url.includes(':commit')); assert.ok(commit);
   const writes = JSON.parse(String(commit?.init?.body)).writes;
@@ -1556,10 +1556,21 @@ test('calibration attendance is self-attested only by a listed verified employer
   assert.equal(attendance.update.fields.attestationType.stringValue, 'participant_self_attestation');
 });
 
+test('calibration facilitator cannot approve their own shared examples', async () => {
+  installMock({
+    'users/admin-1': { role: 'super_admin' },
+    'assessmentCalibrationSessions/cal-session-self-review': { id: 'cal-session-self-review', status: 'published', facilitatorUid: 'admin-1', templateId: 'eng-mech', rubricVersion: '1.1.0', sharedExampleRefs: ['example-pack-v1'] },
+  });
+  await assert.rejects(
+    () => backend.executeRecruitmentTransition({ actorUid: 'admin-1', requestId: 'cal-self-review-001', action: 'REVIEW_CALIBRATION_EXAMPLES', payload: { sessionId: 'cal-session-self-review', exampleReviews: [{ exampleRef: 'example-pack-v1', decision: 'accepted', notes: 'Evidence is representative and mapped to the published criterion anchors.' }] } }),
+    /distinct reviewer who is not the session facilitator/
+  );
+});
+
 test('calibration example review requires the exact complete reference set and records immutable decisions', async () => {
   const calls = installMock({
     'users/admin-1': { role: 'super_admin' },
-    'assessmentCalibrationSessions/cal-session-quality': { id: 'cal-session-quality', status: 'published', templateId: 'eng-mech', rubricVersion: '1.0.0', sharedExampleRefs: ['example-pack-v1', 'example-pack-v2'] },
+    'assessmentCalibrationSessions/cal-session-quality': { id: 'cal-session-quality', status: 'published', facilitatorUid: 'admin-2', templateId: 'eng-mech', rubricVersion: '1.1.0', sharedExampleRefs: ['example-pack-v1', 'example-pack-v2'] },
   });
   await backend.executeRecruitmentTransition({ actorUid: 'admin-1', requestId: 'cal-quality-001', action: 'REVIEW_CALIBRATION_EXAMPLES', payload: { sessionId: 'cal-session-quality', exampleReviews: [{ exampleRef: 'example-pack-v1', decision: 'accepted', notes: 'Evidence is representative and mapped to the published criterion anchors.' }, { exampleRef: 'example-pack-v2', decision: 'accepted', notes: 'The sample response demonstrates the rubric anchor without irrelevant traits.' }] } });
   const commit = calls.find(call => call.url.includes(':commit')); assert.ok(commit);
@@ -1741,9 +1752,9 @@ test('assessment review blocks reviewers who declare a conflict of interest', as
     'opportunities/opp-conflict-review': { id: 'opp-conflict-review', employerId: 'emp-1', studentId: 'stu-1', campaignId: 'camp-1', stage: 'assessment_completed', assessmentEvidenceHash: responseHash, consentedAt: '2026-12-21T12:00:00.000Z' },
     'students/stu-1': { campaignConsents: { 'camp-1': { status: 'approved', employerId: 'emp-1' } } },
     'campaigns/camp-1': { id: 'camp-1', employerId: 'emp-1' },
-    'assessmentCalibrationSessions/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.0.0', participantUids: ['emp-1'], status: 'published' },
+    'assessmentCalibrationSessions/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.1.0', participantUids: ['emp-1'], status: 'published' },
     'assessmentCalibrationAttendance/5996e2b1e3829a7dc0b44ab2613fc0cd30496b3c6a72f4013a2b57e22d2b4264': { id: '5996e2b1e3829a7dc0b44ab2613fc0cd30496b3c6a72f4013a2b57e22d2b4264', sessionId: 'cal-session-001', participantUid: 'emp-1', attestationType: 'participant_self_attestation' },
-    'assessmentCalibrationExampleReviews/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.0.0', overallStatus: 'approved' },
+    'assessmentCalibrationExampleReviews/cal-session-001': { id: 'cal-session-001', templateId: 'sample', rubricVersion: '1.1.0', overallStatus: 'approved' },
     [`assessmentSubmissions/${submissionId}`]: { id: submissionId, opportunityId: 'opp-conflict-review', studentId: 'stu-1', employerId: 'emp-1', campaignId: 'camp-1', responseHash, status: 'pending_human_review', rubricSnapshot: { templateId: 'sample', version: '1.0.0', criteria: [{ id: 'a', weight: 100 }] } },
   });
   await assert.rejects(() => backend.executeRecruitmentTransition({
