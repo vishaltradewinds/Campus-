@@ -60,7 +60,7 @@ export const SuperAdminPortal: React.FC = () => {
   const [roleActionMessage, setRoleActionMessage] = useState<string | null>(null);
   const [lifecycleRequestId, setLifecycleRequestId] = useState('');
   const [selectedUserToProvision, setSelectedUserToProvision] = useState<string | null>(null);
-  const [targetRoleToAssign, setTargetRoleToAssign] = useState<UserRole>('student');
+  const [targetRoleToAssign, setTargetRoleToAssign] = useState<AdminRole>('student');
 
   // Filters
   const [employerFilter, setEmployerFilter] = useState<'all' | 'verified' | 'pending' | 'rejected'>('all');
@@ -672,7 +672,7 @@ export const SuperAdminPortal: React.FC = () => {
                   User Role Provisioning & Access Control
                 </h3>
                 <p className="text-xs text-slate-500 font-mono mt-1">
-                  Enforced via Firestore Security Rules. Roles cannot be escalated on client registration.
+                  Role changes require two distinct super-admins; Firebase Auth claims are synchronized after approval.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -735,7 +735,7 @@ export const SuperAdminPortal: React.FC = () => {
                     <th className="py-3 px-4">Firebase UID</th>
                     <th className="py-3 px-4 text-center">Current Role</th>
                     <th className="py-3 px-4 text-center">Status</th>
-                    <th className="py-3 px-4 text-right">Provision Role Action</th>
+                    <th className="py-3 px-4 text-right">Dual-Control Role Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-slate-900">
