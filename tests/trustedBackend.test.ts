@@ -40,8 +40,8 @@ function installMock(docs: Record<string, Doc | null>) {
 
 test('CREATE_REQUIREMENT_CAMPAIGN commits requirement, campaign and audit atomically', async () => {
   const calls = installMock({ 'users/emp-1': { role: 'employer' }, 'employers/emp-1': { verificationStatus: 'verified', name: 'Test Employer' } });
-  const result = await backend.executeRecruitmentTransition({ actorUid: 'emp-1', requestId: 'req-test-001', action: 'CREATE_REQUIREMENT_CAMPAIGN', payload: { requirement: { id: 'req-1', employerId: 'emp-1', role: 'Analyst', vacancies: 2, education: ['Bachelors'], graduationYears: [2027], branches: ['Computer Science'], requiredSkills: ['Analysis'], experienceLevel: 'Entry', locations: ['Bhopal'], salaryMinLPA: 3, salaryMaxLPA: 5, joiningWindow: '2027', assessmentRequirements: ['Analytical reasoning'], selectionProcess: ['Assessment', 'Interview'], candidateProfileSummary: 'Entry-level analyst candidates' }, campaign: { id: 'camp-1', requirementId: 'req-1', employerId: 'emp-1', funnel: {}, targetedInstitutionIds: [] } } });
-  assert.equal(result.replayed, false); assert.deepEqual(result.ids, ['req-1', 'camp-1']);
+  const result = await backend.executeRecruitmentTransition({ actorUid: 'emp-1', requestId: 'req-test-001', action: 'CREATE_REQUIREMENT_CAMPAIGN', payload: { requirement: { id: 'req-123456', employerId: 'emp-1', role: 'Analyst', vacancies: 2, education: ['Bachelors'], graduationYears: [2027], branches: ['Computer Science'], requiredSkills: ['Analysis'], experienceLevel: 'Entry', locations: ['Bhopal'], salaryMinLPA: 3, salaryMaxLPA: 5, joiningWindow: '2027', assessmentRequirements: ['Analytical reasoning'], selectionProcess: ['Assessment', 'Interview'], candidateProfileSummary: 'Entry-level analyst candidates' }, campaign: { id: 'camp-123456', requirementId: 'req-123456', employerId: 'emp-1', funnel: {}, targetedInstitutionIds: [] } } });
+  assert.equal(result.replayed, false); assert.deepEqual(result.ids, ['req-123456', 'camp-123456']);
   const commit = calls.find(c => c.url.includes(':commit')); assert.ok(commit); const body = JSON.parse(String(commit?.init?.body)); assert.equal(body.writes.length, 3); assert.equal(body.writes.filter((w: any) => w.update.name.includes('/auditEvents/')).length, 1);
 });
 
@@ -662,7 +662,7 @@ test('commercial order completion atomically writes invoice, request binding and
     'users/emp-pay': { role: 'employer' },
     'employers/emp-pay': { verificationStatus: 'verified' },
     'campaigns/camp-pay': { id: 'camp-pay', employerId: 'emp-pay' },
-    [`commercialOrderRequests/${id}`]: { id, actorUid: 'emp-pay', requestId: 'payment-request-003', requestHash, invoiceId: 'inv-payment-003', amountMinor: 450000, currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay', status: 'creating' },
+    [`commercialOrderRequests/${id}`]: { id, actorUid: 'emp-pay', ownerUid: 'emp-pay', requestId: 'payment-request-003', requestHash, invoiceId: 'inv-payment-003', amountMinor: 450000, currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay', status: 'creating' },
   });
   const result = await backend.completeCommercialOrder({ actorUid: 'emp-pay', requestId: 'payment-request-003', invoiceId: 'inv-payment-003', ownerUid: 'emp-pay', amountMinor: 450000, currency: 'INR', description: 'Hiring campaign', campaignId: 'camp-pay', providerOrderId: 'order-payment-003' });
   assert.equal(result.replayed, false);
@@ -1277,7 +1277,7 @@ test('verified employer and empanelled institution remain eligible for their gua
   const quote = await backend.authorizeCommercialCampaign('employer-verified', 'campaign-verified');
   assert.equal(quote.vacancies, 4);
   assert.equal(employerCalls.some(call => call.url.includes(':commit')), false);
-  const institutionCalls = installMock({ 'users/institution-verified': { role: 'institution' }, 'institutions/institution-verified': { empanelmentStatus: 'empanelled' }, 'employers/employer-verified': { verificationStatus: 'verified' }, 'calls/call-verified': { id: 'call-verified', campaignId: 'campaign-verified', institutionId: 'institution-verified', status: 'pending' }, 'campaigns/campaign-verified': { id: 'campaign-verified', funnel: { institutionsAccepted: 0 } } });
+  const institutionCalls = installMock({ 'users/institution-verified': { role: 'institution' }, 'institutions/institution-verified': { empanelmentStatus: 'empanelled' }, 'employers/employer-verified': { verificationStatus: 'verified' }, 'calls/call-verified': { id: 'call-verified', campaignId: 'campaign-verified', employerId: 'employer-verified', institutionId: 'institution-verified', status: 'pending' }, 'campaigns/campaign-verified': { id: 'campaign-verified', funnel: { institutionsAccepted: 0 } } });
   const result = await backend.executeRecruitmentTransition({ actorUid: 'institution-verified', requestId: 'respond-verified-01', action: 'RESPOND_CALL', payload: { callId: 'call-verified', status: 'accepted' } });
   assert.equal(result.replayed, false);
   assert.equal(institutionCalls.some(call => call.url.includes(':commit')), true);
@@ -1388,6 +1388,7 @@ test('employer recruitment transitions fail closed without current campaign cons
     'opportunities/opportunity-consent-gate': {
       id: 'opportunity-consent-gate', employerId: 'employer-consent-gate', studentId: 'student-consent-gate',
       institutionId: 'institution-consent-gate', campaignId: 'campaign-consent-gate', stage: 'assessment_completed',
+      assessmentStatus: 'reviewed', assessmentReviewDecision: 'pass',
       consentedAt: '2026-12-21T12:00:00.000Z',
     },
     'students/student-consent-gate': {
