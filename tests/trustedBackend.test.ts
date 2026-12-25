@@ -1013,8 +1013,8 @@ test('identity role proposal records a seven-day approval expiry', async () => {
   const commit = calls.find(c => c.url.includes(':commit'));
   const writes = JSON.parse(String(commit?.init?.body)).writes;
   const proposal = writes.find((w: any) => w.update.name.includes('/adminIdentityLifecycleRequests/'));
-  const expiry = new Date(proposal.update.fields.expiresAt.timestampValue).getTime();
-  const created = new Date(proposal.update.fields.createdAt.timestampValue).getTime();
+  const expiry = new Date(proposal.update.fields.expiresAt.stringValue).getTime();
+  const created = new Date(proposal.update.fields.createdAt.stringValue).getTime();
   assert.ok(expiry > created);
   assert.ok(expiry - created >= 7 * 24 * 60 * 60 * 1000 - 1000);
   assert.ok(expiry - created <= 7 * 24 * 60 * 60 * 1000 + 1000);
