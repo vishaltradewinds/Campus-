@@ -1277,7 +1277,7 @@ test('verified employer and empanelled institution remain eligible for their gua
   const quote = await backend.authorizeCommercialCampaign('employer-verified', 'campaign-verified');
   assert.equal(quote.vacancies, 4);
   assert.equal(employerCalls.some(call => call.url.includes(':commit')), false);
-  const institutionCalls = installMock({ 'users/institution-verified': { role: 'institution' }, 'institutions/institution-verified': { empanelmentStatus: 'empanelled' }, 'employers/employer-verified': { verificationStatus: 'verified' }, 'calls/call-verified': { id: 'call-verified', campaignId: 'campaign-verified', employerId: 'employer-verified', institutionId: 'institution-verified', status: 'pending' }, 'campaigns/campaign-verified': { id: 'campaign-verified', funnel: { institutionsAccepted: 0 } } });
+  const institutionCalls = installMock({ 'users/institution-verified': { role: 'institution' }, 'institutions/institution-verified': { empanelmentStatus: 'empanelled' }, 'employers/employer-verified': { verificationStatus: 'verified' }, 'calls/call-verified': { id: 'call-verified', campaignId: 'campaign-verified', employerId: 'employer-verified', institutionId: 'institution-verified', status: 'pending' }, 'campaigns/campaign-verified': { id: 'campaign-verified', employerId: 'employer-verified', funnel: { institutionsAccepted: 0 } } });
   const result = await backend.executeRecruitmentTransition({ actorUid: 'institution-verified', requestId: 'respond-verified-01', action: 'RESPOND_CALL', payload: { callId: 'call-verified', status: 'accepted' } });
   assert.equal(result.replayed, false);
   assert.equal(institutionCalls.some(call => call.url.includes(':commit')), true);
