@@ -367,7 +367,7 @@ test('candidate profile reads require a verified employer and current campaign c
   const verifiedDb = roleContext(uid, 'employer').firestore();
   await assertSucceeds(getDoc(doc(verifiedDb, 'candidateProfiles', 'profile-boundary')));
   await assertSucceeds(getDoc(doc(verifiedDb, 'offers', 'offer-profile-boundary')));
-  const visible = await assertSucceeds(getDocs(query(collection(verifiedDb, 'candidateProfiles'), where('employerId', '==', uid), where('studentId', '==', 'student-profile-boundary'))));
+  const visible = await assertSucceeds(getDocs(query(collection(verifiedDb, 'candidateProfiles'), where('employerId', '==', uid), where('studentId', '==', 'student-profile-boundary'), where('campaignId', '==', 'campaign-profile-boundary'), where('consentUpdatedAt', '==', '2026-12-25T00:00:00.000Z'))));
   assert.equal(visible.size, 1);
 
   await testEnv.withSecurityRulesDisabled(async context => {
@@ -411,7 +411,7 @@ test('employer opportunity reads are blocked until the student explicitly consen
   });
   await assertSucceeds(getDoc(doc(employerDb, 'campaigns', 'campaign-with-legacy-candidate-data')));
   await assertSucceeds(getDoc(doc(employerDb, 'opportunities', 'opportunity-pre-consent')));
-  const visible = await assertSucceeds(getDocs(query(collection(employerDb, 'opportunities'), where('employerId', '==', uid), where('studentId', '==', 'student-opportunity-boundary'))));
+  const visible = await assertSucceeds(getDocs(query(collection(employerDb, 'opportunities'), where('employerId', '==', uid), where('studentId', '==', 'student-opportunity-boundary'), where('campaignId', '==', 'campaign-opp'), where('consentedAt', '!=', null), where('stage', 'in', ['assessment_pending', 'assessment_completed', 'shortlisted', 'interviewing', 'offered', 'accepted', 'joined']))));
   assert.equal(visible.size, 1);
 
   await testEnv.withSecurityRulesDisabled(async context => {
