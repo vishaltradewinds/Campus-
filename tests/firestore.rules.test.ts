@@ -521,6 +521,17 @@ test('assessment safeguard resolution receipts are readable only by their subjec
   await assertFails(setDoc(doc(ownerDb, 'assessmentSafeguardCandidateReceipts', 'forged-receipt'), { studentId: 'student-receipt-owner' }));
 });
 
+test('identity claims pending denies role-based Firestore authorization until synchronized', async () => {
+  await seed({
+    'users/pending-employer': { id: 'pending-employer', role: 'identity_change_pending', identityClaimsStatus: 'pending' },
+    'employers/pending-employer': { id: 'pending-employer', verificationStatus: 'verified' },
+    'requirements/pending-role-requirement': { id: 'pending-role-requirement', employerId: 'pending-employer', status: 'open' },
+  });
+  const pendingEmployerDb = roleContext('pending-employer', 'employer').firestore();
+  await assertFails(getDoc(doc(pendingEmployerDb, 'requirements', 'pending-role-requirement')));
+  await assertFails(getDocs(query(collection(pendingEmployerDb, 'requirements'), where('employerId', '==', 'pending-employer'))));
+});
+
 test('calibration sessions are readable only by verified listed employer participants and super admins', async () => {
   await seed({
     'assessmentCalibrationSessions/calibration-privacy-001': { id: 'calibration-privacy-001', participantUids: ['calibration-participant'], status: 'published' },
