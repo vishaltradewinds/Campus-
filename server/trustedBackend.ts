@@ -3,9 +3,20 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { quoteHiringCampaign } from '../src/lib/commercial';
 import { getAssessmentRubric } from '../src/lib/assessmentRubrics';
 
+const FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST;
 const PROJECT_ID = process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
 const DATABASE = process.env.FIREBASE_DATABASE_ID || '(default)';
-const BASE = PROJECT_ID ? `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(PROJECT_ID)}/databases/${encodeURIComponent(DATABASE)}/documents` : '';
+const EMULATOR_BASE = (() => {
+ if (!FIRESTORE_EMULATOR_HOST) return '';
+ if (!PROJECT_ID || !PROJECT_ID.startsWith('demo-')) throw new Error('Firestore emulator requires an isolated demo- project ID; refusing non-demo project');
+ let parsed: URL;
+ try { parsed = new URL(`http://${FIRESTORE_EMULATOR_HOST}`); } catch { throw new Error('FIRESTORE_EMULATOR_HOST must be a loopback host and port'); }
+ if (!['localhost','127.0.0.1','[::1]'].includes(parsed.hostname) || parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash) {
+  throw new Error('Firestore emulator transport is restricted to localhost, 127.0.0.1, or ::1; refusing remote host');
+ }
+ return `http://${parsed.host}/v1/projects/${encodeURIComponent(PROJECT_ID)}/databases/${encodeURIComponent(DATABASE)}/documents`;
+})();
+const BASE = EMULATOR_BASE || (PROJECT_ID ? `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(PROJECT_ID)}/databases/${encodeURIComponent(DATABASE)}/documents` : '');
 const firebaseIdTokenContext = new AsyncLocalStorage<string>();
 
 type FirebaseTokenContext = { token: string; uid?: string };
@@ -17,8 +28,8 @@ const fromDoc = (d?: Doc | null): Record<string,any> | null => !d ? null : Objec
 const toValue = (v: any): Value => v == null ? { nullValue:'NULL_VALUE' } : typeof v === 'string' ? {stringValue:v} : typeof v === 'boolean' ? {booleanValue:v} : typeof v === 'number' ? (Number.isInteger(v) ? {integerValue:String(v)} : {doubleValue:v}) : Array.isArray(v) ? {arrayValue:{values:v.map(toValue)}} : {mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,toValue(x)]))}};
 const toDoc = (name:string,data:Record<string,unknown>):Doc => ({name,fields:Object.fromEntries(Object.entries(data).map(([k,v])=>[k,toValue(v)]))});
 const nameOf = (collection:string,id:string) => { if(!PROJECT_ID) throw new Error('FIREBASE_PROJECT_ID is required for trusted Firestore operations'); return `${BASE}/${collection}/${encodeURIComponent(id)}`; };
-async function token(){ const firebaseIdToken=firebaseIdTokenContext.getStore(); if(firebaseIdToken) return firebaseIdToken; if(process.env.GOOGLE_OAUTH_ACCESS_TOKEN) return process.env.GOOGLE_OAUTH_ACCESS_TOKEN; const r=await fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',{headers:{'Metadata-Flavor':'Google'}}); if(!r.ok) throw new Error(`Unable to obtain Google workload identity token (${r.status})`); const d=await r.json() as any; if(!d.access_token) throw new Error('Google workload identity token was not returned'); return d.access_token; }
-async function request<T>(url:string,init:RequestInit={}):Promise<T>{ const r=await fetch(url,{...init,headers:{Authorization:`Bearer ${await token()}`,'Content-Type':'application/json',...(init.headers||{})}}); if(!r.ok){const b=await r.text();throw new Error(`Firestore trusted request failed (${r.status}): ${b.slice(0,500)}`)} return r.status===204?{} as T:await r.json() as T; }
+async function token(){ if(EMULATOR_BASE) return 'owner'; const firebaseIdToken=firebaseIdTokenContext.getStore(); if(firebaseIdToken) return firebaseIdToken; if(process.env.GOOGLE_OAUTH_ACCESS_TOKEN) return process.env.GOOGLE_OAUTH_ACCESS_TOKEN; const r=await fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',{headers:{'Metadata-Flavor':'Google'}}); if(!r.ok) throw new Error(`Unable to obtain Google workload identity token (${r.status})`); const d=await r.json() as any; if(!d.access_token) throw new Error('Google workload identity token was not returned'); return d.access_token; }
+async function request<T>(url:string,init:RequestInit={}):Promise<T>{ const r=await fetch(url,{...init,headers:{...(EMULATOR_BASE?{}:{Authorization:`Bearer ${await token()}`}),...(EMULATOR_BASE?{Authorization:'Bearer owner'}:{}),'Content-Type':'application/json',...(init.headers||{})}}); if(!r.ok){const b=await r.text();throw new Error(`Firestore trusted request failed (${r.status}): ${b.slice(0,500)}`)} return r.status===204?{} as T:await r.json() as T; }
 async function begin(){const r=await request<{transaction?:string}>(`${BASE}:beginTransaction`,{method:'POST',body:JSON.stringify({options:{readWrite:{}}})});if(!r.transaction)throw new Error('Firestore transaction was not created');return r.transaction;}
 async function readTx(n:string,t:string){try{const data=fromDoc(await request<Doc>(`${n}?transaction=${encodeURIComponent(t)}`));if(n.includes('/documents/users/')&&data?.identityClaimsStatus==='pending')return {...data,role:'identity_change_pending'};return data;}catch(e){if(String(e).includes('(404)'))return null;throw e;}}
 async function requireVerifiedEmployer(uid:string,t:string){const employer=await readTx(nameOf('employers',uid),t);if(!employer||employer.verificationStatus!=='verified')throw new Error('Verified employer authorization is required');return employer;}
