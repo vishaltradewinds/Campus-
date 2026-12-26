@@ -30,6 +30,7 @@ import { StudentConsentMatrix } from './StudentConsentMatrix';
 import { DataSovereigntySettings } from './DataSovereigntySettings';
 import { CareerPassportEvidencePanel } from './CareerPassportEvidencePanel';
 import confetti from 'canvas-confetti';
+import { getAssessmentRubric } from '../../lib/assessmentRubrics';
 
 interface DomainAssessmentTemplate {
   domainId: string;
@@ -53,7 +54,9 @@ const DOMAIN_ASSESSMENTS: DomainAssessmentTemplate[] = [
     scenario:
       'A manufacturing plant requires a counter-flow heat exchanger for recovering waste heat from turbine exhaust. The mass flow rate is 4.5 kg/s with an inlet temperature of 420°C.',
     prompt:
-      '1. Calculate required log-mean temperature difference (LMTD) and overall surface area.\n2. Specify material selection and corrosion-resistance factors for high-temperature exhaust.\n3. Outline the structural safety factor for pressure casing under cyclic thermal fatigue.',
+      `1. Calculate required log-mean temperature difference (LMTD) and overall surface area.
+2. Specify material selection and corrosion-resistance factors for high-temperature exhaust.
+3. Outline the structural safety factor for pressure casing under cyclic thermal fatigue.`,
     defaultAnswer: '',
     rubrics: [
       { criterion: 'Thermodynamic LMTD & Area Precision', weight: '35%', status: 'Rubric defined' },
@@ -70,7 +73,9 @@ const DOMAIN_ASSESSMENTS: DomainAssessmentTemplate[] = [
     scenario:
       'Evaluate a consumer goods corporate expansion. The company projects Free Cash Flows of ₹45 Cr, ₹58 Cr, ₹72 Cr, and ₹89 Cr for years 1-4 with a terminal growth rate of 5.5% and WACC of 11.2%.',
     prompt:
-      '1. Compute Present Value of FCF and Terminal Value using Gordon Growth Model.\n2. Detail the Input Tax Credit (ITC) reconciliation procedure between GSTR-2B and ERP purchase registers.\n3. Recommend working capital optimization strategies.',
+      `1. Compute Present Value of FCF and Terminal Value using Gordon Growth Model.
+2. Detail the Input Tax Credit (ITC) reconciliation procedure between GSTR-2B and ERP purchase registers.
+3. Recommend working capital optimization strategies.`,
     defaultAnswer: '',
     rubrics: [
       { criterion: 'DCF & Terminal Valuation Accuracy', weight: '40%', status: 'Rubric defined' },
@@ -87,7 +92,9 @@ const DOMAIN_ASSESSMENTS: DomainAssessmentTemplate[] = [
     scenario:
       'A pharmaceutical bio-manufacturing process requires purification and purity verification of a recombinant therapeutic monoclonal antibody batch.',
     prompt:
-      '1. Formulate the Protein-A affinity chromatography and ion-exchange polishing gradient.\n2. Detail the analytical HPLC purity assay protocol and system suitability criteria.\n3. Outline GLP/GMP documentation and sterility verification.',
+      `1. Formulate the Protein-A affinity chromatography and ion-exchange polishing gradient.
+2. Detail the analytical HPLC purity assay protocol and system suitability criteria.
+3. Outline GLP/GMP documentation and sterility verification.`,
     defaultAnswer: '',
     rubrics: [
       { criterion: 'Downstream Chromatography Protocol', weight: '40%', status: 'Rubric defined' },
@@ -104,7 +111,9 @@ const DOMAIN_ASSESSMENTS: DomainAssessmentTemplate[] = [
     scenario:
       'A consumer brand experiences a supply-chain packaging controversy regarding recyclability claims. Draft a crisis response roadmap for media, customers, and regulatory bodies.',
     prompt:
-      '1. Develop a 3-pillar public statement with proactive accountability.\n2. Outline the press briefing Q&A and spokesperson talking points.\n3. Detail internal stakeholder and employee communications alignment.',
+      `1. Develop a 3-pillar public statement with proactive accountability.
+2. Outline the press briefing Q&A and spokesperson talking points.
+3. Detail internal stakeholder and employee communications alignment.`,
     defaultAnswer: '',
     rubrics: [
       { criterion: 'Clarity, Empathy & Ethical Posture', weight: '40%', status: 'Rubric defined' },
@@ -121,7 +130,9 @@ const DOMAIN_ASSESSMENTS: DomainAssessmentTemplate[] = [
     scenario:
       'Design an assistive smart mobility walker for senior citizens navigating urban public transportation and outdoor pavements.',
     prompt:
-      '1. Detail anthropometric dimensions, grip angle, and weight distribution.\n2. Specify physical feedback and intuitive UI controls for built-in safety brakes.\n3. Outline user testing methodologies and accessibility standards.',
+      `1. Detail anthropometric dimensions, grip angle, and weight distribution.
+2. Specify physical feedback and intuitive UI controls for built-in safety brakes.
+3. Outline user testing methodologies and accessibility standards.`,
     defaultAnswer: '',
     rubrics: [
       { criterion: 'Anthropometric Ergonomic Standards', weight: '40%', status: 'Rubric defined' },
@@ -135,7 +146,10 @@ export const StudentPortal: React.FC = () => {
   const {
     currentStudent,
     studentOpportunities,
+    assessmentSafeguardReceipts,
     advanceCandidateStage,
+    submitAssessmentSafeguardRequest,
+    confirmAssessmentAccommodationFulfilment,
     updateStudentAvailability,
   } = useTalentNetwork();
 
@@ -149,6 +163,18 @@ export const StudentPortal: React.FC = () => {
   const [metroLiving, setMetroLiving] = useState(true);
   const [compareOpp1Id, setCompareOpp1Id] = useState<string>('');
   const [compareOpp2Id, setCompareOpp2Id] = useState<string>('');
+  const [accommodationFeedback, setAccommodationFeedback] = useState<Record<string, string>>({});
+  const [accommodationConfirmBusy, setAccommodationConfirmBusy] = useState<string | null>(null);
+
+  const handleAccommodationConfirmation = async (caseId: string, confirmed: boolean) => {
+    setAccommodationConfirmBusy(caseId);
+    try {
+      await confirmAssessmentAccommodationFulfilment(caseId, confirmed, accommodationFeedback[caseId] || '');
+      setAccommodationFeedback(prev => ({ ...prev, [caseId]: '' }));
+    } catch {
+      // Keep the candidate's feedback in place so it can be retried.
+    } finally { setAccommodationConfirmBusy(null); }
+  };
 
   // Match default assessment to student's program/branch
   const getInitialDomainAssessment = (): DomainAssessmentTemplate => {
@@ -172,16 +198,21 @@ export const StudentPortal: React.FC = () => {
 
   const [selectedAssessmentTemplate, setSelectedAssessmentTemplate] = useState<DomainAssessmentTemplate>(getInitialDomainAssessment);
   const [selectedAssessmentOpp, setSelectedAssessmentOpp] = useState<StudentConsentOpportunity | null>(null);
-  const [candidateWork, setCandidateWork] = useState<string>(getInitialDomainAssessment().defaultAnswer);
+  const [candidateWork, setCandidateWork] = useState<string>('');
   const [isSubmittingAssessment, setIsSubmittingAssessment] = useState(false);
-  const [isRunningDiagnostic, setIsRunningDiagnostic] = useState(false);
   const [diagnosticResult, setDiagnosticResult] = useState<string | null>(null);
   const [assessmentDoneMsg, setAssessmentDoneMsg] = useState<string | null>(null);
+  const [assessmentErrorMsg, setAssessmentErrorMsg] = useState<string | null>(null);
+  const [safeguardCategory, setSafeguardCategory] = useState('accessibility');
+  const [safeguardDetails, setSafeguardDetails] = useState('');
+  const [safeguardMessage, setSafeguardMessage] = useState<string | null>(null);
+  const [safeguardError, setSafeguardError] = useState<string | null>(null);
+  const [safeguardSubmitting, setSafeguardSubmitting] = useState(false);
 
   // Switch domain template
   const handleSelectTemplate = (tmpl: DomainAssessmentTemplate) => {
     setSelectedAssessmentTemplate(tmpl);
-    setCandidateWork(tmpl.defaultAnswer);
+    setCandidateWork('');
     setDiagnosticResult(null);
   };
 
@@ -203,26 +234,50 @@ export const StudentPortal: React.FC = () => {
     setActiveTab('assessment_lab');
   };
 
-  const handleRunDiagnostic = () => {
-    setIsRunningDiagnostic(true);
-    setTimeout(() => {
-      setIsRunningDiagnostic(false);
-      setDiagnosticResult('Diagnostic rubric prepared. Submit the assessment for authorized scoring; no verification is implied by this preview.');
-    }, 800);
+  const handleSubmitSafeguardRequest = async (requestType: 'accommodation' | 'appeal') => {
+    const opportunity = selectedAssessmentOpp && myOpportunities.find((item) => item.id === selectedAssessmentOpp.id) || selectedAssessmentOpp;
+    if (!opportunity || safeguardSubmitting) return;
+    setSafeguardSubmitting(true);
+    setSafeguardError(null);
+    setSafeguardMessage(null);
+    try {
+      await submitAssessmentSafeguardRequest(opportunity.id, requestType, safeguardCategory, safeguardDetails.trim());
+      setSafeguardMessage(requestType === 'appeal' ? 'Your appeal has been recorded for independent review.' : 'Your accommodation request has been recorded. The hiring team must coordinate a response before assessment completion.');
+      setSafeguardDetails('');
+    } catch {
+      setSafeguardError('The request could not be recorded. Confirm the opportunity status and try again.');
+    } finally {
+      setSafeguardSubmitting(false);
+    }
   };
 
-  const handleCompleteAssessment = () => {
+  const handleRunDiagnostic = () => {
+    setDiagnosticResult('Use the listed assessment criteria to review your own work before submission. This workspace does not automatically verify or score your response.');
+  };
+
+  const handleCompleteAssessment = async () => {
+    if (isSubmittingAssessment) return;
     setIsSubmittingAssessment(true);
-    setTimeout(() => {
-      const oppToUpdate = selectedAssessmentOpp || myOpportunities.find((o) => o.stage === 'consented' || o.stage === 'assessment_pending') || myOpportunities[0];
-      if (oppToUpdate) {
-        advanceCandidateStage(oppToUpdate.id, 'assessment_completed', { assessmentResponse: candidateWork, assessmentTemplateId: selectedAssessmentTemplate.domainId });
-      }
+    setAssessmentErrorMsg(null);
+    setAssessmentDoneMsg(null);
+    if (candidateWork.trim().length < 80) {
+      setAssessmentErrorMsg('Write your own assessment response (at least 80 characters) before submitting.');
       setIsSubmittingAssessment(false);
+      return;
+    }
+    try {
+      const oppToUpdate = selectedAssessmentOpp || myOpportunities.find((o) => o.stage === 'consented' || o.stage === 'assessment_pending') || myOpportunities[0];
+      if (!oppToUpdate) throw new Error('No active consented opportunity is available for this assessment');
+      await advanceCandidateStage(oppToUpdate.id, 'assessment_completed', { assessmentResponse: candidateWork, assessmentTemplateId: selectedAssessmentTemplate.domainId });
       setSelectedAssessmentOpp(null);
-      setAssessmentDoneMsg(`Domain Skill Assessment submitted successfully! Assessment submitted successfully. Pending verification for ${selectedAssessmentTemplate.courseTitle}.`);
+      setAssessmentDoneMsg(`Assessment submission received. It is pending employer human review for ${selectedAssessmentTemplate.courseTitle}.`);
       setTimeout(() => setAssessmentDoneMsg(null), 6000);
-    }, 1200);
+    } catch (error) {
+      console.error('Assessment submission failed', error);
+      setAssessmentErrorMsg('Assessment was not submitted. Confirm your active consented application and retry.');
+    } finally {
+      setIsSubmittingAssessment(false);
+    }
   };
 
   const handleAcceptOffer = (opp: StudentConsentOpportunity) => {
@@ -433,6 +488,7 @@ export const StudentPortal: React.FC = () => {
           <span>{assessmentDoneMsg}</span>
         </div>
       )}
+      {assessmentErrorMsg && <div role="alert" className="border border-red-300 bg-red-50 text-red-700 px-4 py-3 text-xs font-mono">{assessmentErrorMsg}</div>}
 
       {/* TAB 1: COMPANY PERMISSIONS */}
       {activeTab === 'consent_matrix' && <StudentConsentMatrix />}
@@ -494,7 +550,7 @@ export const StudentPortal: React.FC = () => {
                   <span>My Active Campus Applications ({activeApplications.length})</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5 font-sans">
-                  Track your evaluation stages, assessment scores, and job offers
+                  Track your evaluation stages, assessment submissions, and job offers
                 </p>
               </div>
             </div>
@@ -544,6 +600,33 @@ export const StudentPortal: React.FC = () => {
                               <span>Take Subject Assessment</span>
                             </button>
                           )}
+
+                          {opp.stage === 'assessment_completed' && opp.assessmentStatus === 'reviewed' && (
+                            <button onClick={() => handleLaunchAssessment(opp)} className="px-4 py-2 border border-amber-400 text-amber-800 font-mono font-bold uppercase text-xs">
+                              Review result / appeal
+                            </button>
+                          )}
+                          {opp.assessmentAppealStatus === 'submitted' && <span className="text-xs font-mono text-amber-700">Appeal submitted · awaiting independent review</span>}
+                          {opp.assessmentAccommodationStatus === 'submitted' && <span className="text-xs font-mono text-indigo-700">Accommodation request · awaiting response</span>}
+                          {opp.assessmentAccommodationStatus === 'resolved' && <span className="text-xs font-mono text-slate-600">Accommodation response · {opp.assessmentAccommodationOutcome?.replace(/_/g, ' ')}</span>}
+                          {opp.assessmentAppealStatus === 'resolved' && <span className="text-xs font-mono text-slate-600">Appeal resolved · {opp.assessmentAppealOutcome?.replace(/_/g, ' ')}</span>}
+                          {assessmentSafeguardReceipts.filter(receipt => receipt.opportunityId === opp.id).map(receipt => <div key={receipt.id} className="mt-2 p-3 border border-indigo-200 bg-indigo-50 text-left">
+                            <div className="text-[10px] font-mono font-bold uppercase text-indigo-700">{receipt.requestType} resolution · {receipt.outcome.replace(/_/g, ' ')}</div>
+                            <p className="mt-1 text-xs text-slate-800 whitespace-pre-wrap">{receipt.rationale}</p>
+                            <div className="mt-1 text-[10px] text-slate-500">Resolved {new Date(receipt.resolvedAt).toLocaleString()}</div>
+                            {receipt.requestType === 'accommodation' && receipt.fulfilment && <div className="mt-2 p-2 border border-slate-200 bg-white">
+                              <div className="text-[10px] font-bold uppercase text-slate-700">Employer delivery report · {receipt.fulfilment.status.replace(/_/g, ' ')}</div>
+                              <p className="mt-1 text-xs text-slate-700 whitespace-pre-wrap">{receipt.fulfilment.details}</p>
+                              {receipt.fulfilment.status === 'reported' ? <>
+                                <textarea value={accommodationFeedback[receipt.id] || ''} onChange={event => setAccommodationFeedback(prev => ({ ...prev, [receipt.id]: event.target.value }))} maxLength={1000} rows={2} placeholder="Optional feedback; do not include diagnoses or sensitive health details." className="mt-2 w-full border border-slate-300 p-2 text-xs" />
+                                <div className="flex gap-2 mt-2">
+                                  <button type="button" disabled={accommodationConfirmBusy === receipt.id} onClick={() => handleAccommodationConfirmation(receipt.id, true)} className="px-3 py-1.5 bg-emerald-700 text-white text-[10px] font-bold uppercase disabled:opacity-40">Confirm received</button>
+                                  <button type="button" disabled={accommodationConfirmBusy === receipt.id} onClick={() => handleAccommodationConfirmation(receipt.id, false)} className="px-3 py-1.5 border border-amber-500 text-amber-800 text-[10px] font-bold uppercase disabled:opacity-40">Dispute delivery</button>
+                                </div>
+                              </> : <p className="mt-1 text-[10px] text-slate-600">Candidate response: {receipt.fulfilment.candidateResponse || 'pending'}. {receipt.fulfilment.candidateNotes || ''}</p>}
+                              {receipt.fulfilment.disputeResolution && <div className="mt-2 border-t border-slate-200 pt-2 space-y-1"><div className="text-[10px] font-bold uppercase text-indigo-800">Independent dispute review · {receipt.fulfilment.disputeResolution.outcome.replace(/_/g, ' ')}</div><p className="text-xs text-slate-700 whitespace-pre-wrap">{receipt.fulfilment.disputeResolution.rationale}</p><p className="text-[10px] text-slate-500">Reviewed {new Date(receipt.fulfilment.disputeResolution.adjudicatedAt).toLocaleString()}</p>{receipt.fulfilment.disputeResolution.outcome === 'remediation_required' && <p className="text-[10px] text-amber-800">Remediation was found necessary. This record documents the adjudication; it does not itself confirm that remediation has been completed.</p>}</div>}
+                            </div>}
+                          </div>)}
 
                           {isOffered && (
                             <button
@@ -833,7 +916,7 @@ export const StudentPortal: React.FC = () => {
                     {selectedAssessmentTemplate.discipline}
                   </span>
                   <span className="text-[10px] font-mono bg-slate-100 px-2 py-0.5 border border-slate-300 text-slate-900">
-                    ⏱ {selectedAssessmentTemplate.timeLimit}
+                    Suggested duration: {selectedAssessmentTemplate.timeLimit} (not enforced)
                   </span>
                 </div>
 
@@ -857,13 +940,18 @@ export const StudentPortal: React.FC = () => {
 
                 <div>
                   <span className="text-[10px] font-mono font-bold uppercase text-slate-500 block mb-2">
-                    EVALUATION RUBRICS:
+                    EVALUATION RUBRIC · VERSION {getAssessmentRubric(selectedAssessmentTemplate.domainId).version}
                   </span>
-                  <div className="space-y-2">
-                    {selectedAssessmentTemplate.rubrics.map((r, i) => (
-                      <div key={i} className="p-2 bg-white border border-slate-200 text-xs font-mono flex items-center justify-between">
-                        <span className="text-slate-600">{r.criterion}</span>
-                        <span className="text-indigo-600 font-bold">{r.weight}</span>
+                  <div className="space-y-3">
+                    {getAssessmentRubric(selectedAssessmentTemplate.domainId).criteria.map((criterion) => (
+                      <div key={criterion.id} className="p-3 bg-white border border-slate-200 text-xs">
+                        <div className="flex items-center justify-between gap-2 font-mono">
+                          <span className="text-slate-700 font-bold">{criterion.label}</span>
+                          <span className="text-indigo-600 font-bold">{criterion.weight}%</span>
+                        </div>
+                        <p className="mt-2 text-slate-600"><strong>1 — Limited:</strong> {criterion.anchors[1]}</p>
+                        <p className="mt-1 text-slate-600"><strong>3 — Developing:</strong> {criterion.anchors[3]}</p>
+                        <p className="mt-1 text-slate-600"><strong>5 — Strong:</strong> {criterion.anchors[5]}</p>
                       </div>
                     ))}
                   </div>
@@ -877,7 +965,7 @@ export const StudentPortal: React.FC = () => {
                 <div className="bg-white px-4 py-2.5 flex items-center justify-between border-b border-slate-300 text-xs font-mono">
                   <span className="text-indigo-600 font-bold">Candidate Response & Analytical Proof Worksheet</span>
                   <span className="text-[10px] bg-slate-100 text-emerald-400 px-2 py-0.5 border border-emerald-900 uppercase">
-                    ● Proctored Diagnostic Active
+                    ● Assessment Submission Workspace
                   </span>
                 </div>
 
@@ -896,21 +984,54 @@ export const StudentPortal: React.FC = () => {
                   </div>
                 )}
 
+                {selectedAssessmentOpp && (
+                  <div className="bg-white border-t border-slate-300 p-4 space-y-3">
+                    <div className="text-[10px] font-mono font-bold uppercase text-indigo-700">Candidate safeguards</div>
+                    <p className="text-xs text-slate-600">Request an adjustment before submitting, or appeal a completed human review. Do not include diagnoses, medical records, or unnecessary sensitive health information in this form.</p>
+                    <label className="block text-xs font-mono font-bold">Request category
+                      <select value={safeguardCategory} onChange={(event) => setSafeguardCategory(event.target.value)} className="w-full mt-1 p-2 border border-slate-300 bg-white">
+                        <option value="accessibility">Accessibility or reasonable adjustment</option>
+                        <option value="format_or_assistive_technology">Alternative format or assistive technology</option>
+                        <option value="time_or_scheduling">Time or scheduling adjustment</option>
+                        <option value="technical_failure">Technical failure</option>
+                        <option value="misattribution">Response misattribution</option>
+                        <option value="rubric_or_scoring">Rubric or scoring concern</option>
+                        <option value="process_irregularity">Process irregularity</option>
+                        <option value="other">Other assessment process concern</option>
+                      </select>
+                    </label>
+                    <label className="block text-xs font-mono font-bold">Describe the support requested or appeal grounds
+                      <textarea value={safeguardDetails} onChange={(event) => setSafeguardDetails(event.target.value)} minLength={20} maxLength={1500} rows={3} placeholder="Describe the process adjustment needed or the specific assessment process you are challenging..." className="w-full mt-1 p-2 border border-slate-300 bg-white text-xs" />
+                    </label>
+                    {safeguardMessage && <p role="status" className="text-xs text-emerald-700">{safeguardMessage}</p>}
+                    {safeguardError && <p role="alert" className="text-xs text-red-700">{safeguardError}</p>}
+                    <div className="flex flex-wrap gap-2">
+                      {selectedAssessmentOpp.stage === 'assessment_pending' && (
+                        <button type="button" disabled={safeguardSubmitting || safeguardDetails.trim().length < 20} onClick={() => handleSubmitSafeguardRequest('accommodation')} className="px-3 py-2 border border-indigo-300 text-indigo-800 text-xs font-mono uppercase disabled:opacity-50">Request accommodation</button>
+                      )}
+                      {selectedAssessmentOpp.stage === 'assessment_completed' && selectedAssessmentOpp.assessmentStatus === 'reviewed' && selectedAssessmentOpp.assessmentAppealStatus !== 'submitted' && selectedAssessmentOpp.assessmentAppealStatus !== 'resolved' && (
+                        <button type="button" disabled={safeguardSubmitting || safeguardDetails.trim().length < 20} onClick={() => handleSubmitSafeguardRequest('appeal')} className="px-3 py-2 border border-amber-300 text-amber-800 text-xs font-mono uppercase disabled:opacity-50">Submit independent appeal</button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 <div className="bg-white p-4 border-t border-slate-300 flex flex-col sm:flex-row items-center justify-between gap-3 font-mono">
                   <button
                     onClick={handleRunDiagnostic}
-                    disabled={isRunningDiagnostic}
                     className="w-full sm:w-auto px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300 font-mono text-xs uppercase cursor-pointer"
                   >
-                    {isRunningDiagnostic ? 'Verifying Rubrics...' : 'Verify Solution Accuracy'}
+                    Show Review Guidance
                   </button>
 
                   <button
                     onClick={handleCompleteAssessment}
-                    disabled={isSubmittingAssessment}
+                    disabled={isSubmittingAssessment || (selectedAssessmentOpp ? selectedAssessmentOpp.stage !== 'assessment_pending' : false)}
                     className="w-full sm:w-auto px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-mono font-black uppercase text-xs transition-all cursor-pointer flex items-center justify-center space-x-1.5"
                   >
-                    {isSubmittingAssessment ? (
+                    {selectedAssessmentOpp && selectedAssessmentOpp.stage !== 'assessment_pending' ? (
+                      <span>Assessment already submitted — use the appeal process below.</span>
+                    ) : isSubmittingAssessment ? (
                       <span>Validating & Recording Benchmark...</span>
                     ) : (
                       <>

@@ -78,6 +78,8 @@ export const InstitutionPortal: React.FC = () => {
   const [selectedCallForActivation, setSelectedCallForActivation] = useState<string>('');
   const [selectedStudentIdsToActivate, setSelectedStudentIdsToActivate] = useState<string[]>([]);
   const [activationSuccessMessage, setActivationSuccessMessage] = useState<string | null>(null);
+  const [activationErrorMessage, setActivationErrorMessage] = useState<string | null>(null);
+  const [callResponseError, setCallResponseError] = useState<string | null>(null);
 
   // Publish Availability State
   const [pubBatchYear, setPubBatchYear] = useState<number>(2027);
@@ -87,6 +89,7 @@ export const InstitutionPortal: React.FC = () => {
     'Describe only currently verified placement availability. Do not include unverified counts, rankings, certifications, or outcomes.'
   );
   const [pubSuccess, setPubSuccess] = useState(false);
+  const [pubError, setPubError] = useState<string | null>(null);
 
   // Calls targeted for this institution
   const myCalls = callsForTalent.filter((c) => c.institutionId === currentInstitution.id);
@@ -130,6 +133,7 @@ export const InstitutionPortal: React.FC = () => {
 
   // Open Response Modal
   const handleOpenResponseModal = (call: CallForTalent, defaultStatus: CallStatus = 'accepted') => {
+    setCallResponseError(null);
     setSelectedCallToRespond(call);
     setResponseAction(defaultStatus);
     setOfferedCount(call.vacanciesRequested * 2);
@@ -144,40 +148,61 @@ export const InstitutionPortal: React.FC = () => {
     }
   };
 
-  const handleConfirmResponse = (e: React.FormEvent) => {
+  const handleConfirmResponse = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCallToRespond) return;
-    respondToCallForTalent(
-      selectedCallToRespond.id,
-      responseAction,
-      responseNotes,
-      offeredCount,
-      responseAction === 'counter' ? counterDays : undefined
-    );
-    setSelectedCallToRespond(null);
+    setCallResponseError(null);
+    setVerificationFeedback(null);
+    try {
+      await respondToCallForTalent(
+        selectedCallToRespond.id,
+        responseAction,
+        responseNotes,
+        offeredCount,
+        responseAction === 'counter' ? counterDays : undefined
+      );
+      setSelectedCallToRespond(null);
+      setVerificationFeedback('Institution response recorded successfully.');
+    } catch (error) {
+      console.error('Institution call response failed', error);
+      setCallResponseError('The response could not be recorded. Verify institution empanelment and refresh the call before retrying.');
+    }
   };
 
-  const handleActivateStudents = () => {
+  const handleActivateStudents = async () => {
     if (!selectedCallForActivation || selectedStudentIdsToActivate.length === 0) return;
-    activateInstitutionStudents(selectedCallForActivation, selectedStudentIdsToActivate);
-    setActivationSuccessMessage(
-      `Invited ${selectedStudentIdsToActivate.length} students. They can now review and choose to apply!`
-    );
-    setSelectedStudentIdsToActivate([]);
-    setTimeout(() => setActivationSuccessMessage(null), 5000);
+    setActivationErrorMessage(null);
+    setActivationSuccessMessage(null);
+    try {
+      const count = selectedStudentIdsToActivate.length;
+      await activateInstitutionStudents(selectedCallForActivation, selectedStudentIdsToActivate);
+      setActivationSuccessMessage(`Invited ${count} students. They can now review and choose to apply!`);
+      setSelectedStudentIdsToActivate([]);
+      setTimeout(() => setActivationSuccessMessage(null), 5000);
+    } catch (error) {
+      console.error('Student activation failed', error);
+      setActivationErrorMessage('Students could not be activated. Confirm the institution accepted this call and refresh the campaign.');
+    }
   };
 
-  const handlePublishAvailability = (e: React.FormEvent) => {
+  const handlePublishAvailability = async (e: React.FormEvent) => {
     e.preventDefault();
-    publishInstitutionAvailability(
-      currentInstitution.id,
-      pubBatchYear,
-      pubBranch,
-      pubCount,
-      pubDesc
-    );
-    setPubSuccess(true);
-    setTimeout(() => setPubSuccess(false), 4000);
+    setPubError(null);
+    setPubSuccess(false);
+    try {
+      await publishInstitutionAvailability(
+        currentInstitution.id,
+        pubBatchYear,
+        pubBranch,
+        pubCount,
+        pubDesc
+      );
+      setPubSuccess(true);
+      setTimeout(() => setPubSuccess(false), 4000);
+    } catch (error) {
+      console.error('Institution availability publication failed', error);
+      setPubError('Availability was not published. Confirm institution empanelment and validate the batch details.');
+    }
   };
 
   return (
@@ -367,6 +392,7 @@ export const InstitutionPortal: React.FC = () => {
           </button>
         </div>
       )}
+      {activationErrorMessage && <div role="alert" className="border border-red-300 bg-red-50 text-red-700 px-4 py-3 text-xs font-mono">{activationErrorMessage}</div>}
 
       {/* TAB 1: COMPANY INVITATIONS */}
       {activeTab === 'inbox' && (
@@ -912,6 +938,7 @@ export const InstitutionPortal: React.FC = () => {
                 <span>BATCH AVAILABILITY POSTED TO EMPLOYERS SUCCESSFULLY</span>
               </div>
             )}
+            {pubError && <div role="alert" className="mb-4 border border-red-300 bg-red-50 text-red-700 px-4 py-3 text-xs font-mono">{pubError}</div>}
 
             <form onSubmit={handlePublishAvailability} className="space-y-4 max-w-2xl bg-white p-5 border border-slate-300">
               <div className="grid grid-cols-2 gap-4">
@@ -1395,6 +1422,7 @@ export const InstitutionPortal: React.FC = () => {
             </div>
 
             <form onSubmit={handleConfirmResponse} className="p-6 space-y-4 text-xs font-mono">
+            {callResponseError && <div role="alert" className="border border-red-300 bg-red-50 text-red-700 px-3 py-2 text-xs font-mono">{callResponseError}</div>}
               <div className="bg-white p-3 border border-slate-300">
                 <span className="font-bold text-indigo-600 uppercase block">JOB REQUIREMENTS:</span>
                 <p className="text-slate-600 mt-0.5 font-sans">

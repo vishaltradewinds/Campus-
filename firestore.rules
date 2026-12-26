@@ -3,43 +3,105 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function isAuthenticated() { return request.auth != null; }
     function isOwner(userId) { return isAuthenticated() && request.auth.uid == userId; }
-    function getUserRole() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
-    function hasRole(role) { return isAuthenticated() && ((request.auth.token.role != null && request.auth.token.role == role) || getUserRole() == role); }
-    function isSuperAdmin() { return isAuthenticated() && request.auth.token.role == 'super_admin'; }
+    function hasUserRecord() { return isAuthenticated() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function getUserRole() { return hasUserRecord() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('identityClaimsStatus', 'synchronized') == 'pending' ? null : (hasUserRecord() ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', null) : request.auth.token.get('role', null)); }
+    function hasRole(role) { return isAuthenticated() && getUserRole() == role; }
+    function isSuperAdmin() { return hasUserRecord() && getUserRole() == 'super_admin'; }
+    function isVerifiedEmployer() {
+      return hasRole('employer')
+        && exists(/databases/$(database)/documents/employers/$(request.auth.uid))
+        && get(/databases/$(database)/documents/employers/$(request.auth.uid)).data.get('verificationStatus', null) == 'verified';
+    }
+    function isEmpanelledInstitution() {
+      return hasRole('institution')
+        && exists(/databases/$(database)/documents/institutions/$(request.auth.uid))
+        && get(/databases/$(database)/documents/institutions/$(request.auth.uid)).data.get('empanelmentStatus', null) == 'empanelled';
+    }
+    function hasCurrentCampaignConsent() {
+      let student = get(/databases/$(database)/documents/students/$(resource.data.studentId)).data;
+      let consent = student.get('campaignConsents', {}).get(resource.data.campaignId, {});
+      return consent.get('status', null) == 'approved'
+        && consent.get('employerId', null) == resource.data.employerId;
+    }
+    function hasEmployerVisibleOpportunityConsent() {
+      return hasCurrentCampaignConsent()
+        && resource.data.get('consentedAt', null) != null
+        && resource.data.get('stage', 'invited') in ['assessment_pending', 'assessment_completed', 'shortlisted', 'interviewing', 'offered', 'accepted', 'joined'];
+    }
+    // A projection is readable only for the exact consent version used to build it.
+    // Revocation, scope edits, or a later re-consent invalidate stale materialized fields.
+    function hasCurrentCandidateProjectionConsent() {
+      let student = get(/databases/$(database)/documents/students/$(resource.data.studentId)).data;
+      let consent = student.get('campaignConsents', {}).get(resource.data.campaignId, {});
+      return consent.get('status', null) == 'approved'
+        && consent.get('employerId', null) == resource.data.employerId
+        && resource.data.get('consentUpdatedAt', null) != null
+        && resource.data.get('consentUpdatedAt', null) == consent.get('updatedAt', null);
+    }
     match /users/{userId} {
       allow read: if isOwner(userId) || isSuperAdmin();
       allow create: if isOwner(userId) && request.resource.data.role in ['student', 'institution', 'employer'];
-      allow update: if isSuperAdmin() || (isOwner(userId) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'verified', 'admin', 'superAdmin']));
+      allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'verified', 'admin', 'superAdmin', 'identityClaimsStatus', 'identityClaimsUpdatedAt']) && (isSuperAdmin() || isOwner(userId));
       allow delete: if isSuperAdmin();
     }
     match /employers/{employerId} {
       allow read: if isAuthenticated() && (resource.data.verificationStatus == 'verified' || isOwner(employerId) || isSuperAdmin());
-      allow create: if isOwner(employerId) && hasRole('employer');
-      allow update: if isSuperAdmin() || (isOwner(employerId) && hasRole('employer') && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'verificationStatus', 'verified', 'tier', 'verifiedByAdmin']));
+      allow create: if isOwner(employerId) && hasRole('employer') && request.resource.data.get('verificationStatus', 'pending') == 'pending' && request.resource.data.get('verified', false) == false && request.resource.data.get('verifiedByAdmin', false) == false && !request.resource.data.keys().hasAny(['tier']);
+      allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'verificationStatus', 'verified', 'tier', 'verifiedByAdmin']) && (isSuperAdmin() || (isOwner(employerId) && hasRole('employer')));
       allow delete: if isSuperAdmin();
     }
     match /institutions/{institutionId} {
       allow read: if isAuthenticated() && (resource.data.empanelmentStatus == 'empanelled' || isOwner(institutionId) || isSuperAdmin());
-      allow create: if isOwner(institutionId) && hasRole('institution');
-      allow update: if isSuperAdmin() || (isOwner(institutionId) && hasRole('institution') && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'empanelmentStatus', 'verified', 'verifiedByAdmin', 'tier']));
+      allow create: if isOwner(institutionId) && hasRole('institution') && request.resource.data.get('empanelmentStatus', 'pending') == 'pending' && request.resource.data.get('verified', false) == false && request.resource.data.get('verifiedByAdmin', false) == false && !request.resource.data.keys().hasAny(['tier']);
+      allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'empanelmentStatus', 'verified', 'verifiedByAdmin', 'tier']) && (isSuperAdmin() || (isOwner(institutionId) && hasRole('institution')));
       allow delete: if isSuperAdmin();
     }
     match /students/{studentId} {
-      allow read: if isOwner(studentId) || isSuperAdmin() || (hasRole('institution') && resource.data.institutionId == request.auth.uid);
-      allow create: if isOwner(studentId) && hasRole('student');
-      allow update: if isSuperAdmin() || (isOwner(studentId) && hasRole('student') && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'platformVerificationStatus', 'institutionVerificationStatus', 'verificationNotes', 'campaignConsents', 'consentAuditTrail', 'evidenceIds', 'placementStatus', 'placedCompany', 'placedSalaryLPA'])) || (hasRole('institution') && resource.data.institutionId == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['institutionVerificationStatus', 'verificationNotes', 'updatedAt']));
+      allow read: if isOwner(studentId) || isSuperAdmin() || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid);
+      allow create: if isOwner(studentId) && hasRole('student') && !request.resource.data.keys().hasAny(['id', 'platformVerificationStatus', 'institutionVerificationStatus', 'verificationNotes', 'campaignConsents', 'consentAuditTrail', 'evidenceIds', 'placementStatus', 'placedCompany', 'placedSalaryLPA']);
+      allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id', 'platformVerificationStatus', 'institutionVerificationStatus', 'verificationNotes', 'campaignConsents', 'consentAuditTrail', 'evidenceIds', 'placementStatus', 'placedCompany', 'placedSalaryLPA']) && (isSuperAdmin() || (isOwner(studentId) && hasRole('student'))) || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['institutionVerificationStatus', 'verificationNotes', 'updatedAt']));
       allow delete: if isSuperAdmin();
+    }
+    // Assessment response bodies are server-owned and retrieved only through the
+    // consent-checking authenticated employer endpoint.
+    // Assessment safeguard cases contain restricted candidate requests and appeal grounds.
+    // Browser clients cannot manufacture or mutate cases; candidates and platform admins may read.
+    // Resolution rationale is delivered only to the candidate who submitted the case.
+    // It is never copied onto the employer-readable opportunity document.
+    match /assessmentSafeguardCandidateReceipts/{caseId} {
+      allow read: if hasRole('student') && resource.data.studentId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+    match /assessmentSafeguardCases/{caseId} {
+      allow read: if isSuperAdmin() || (hasRole('student') && resource.data.studentId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+    // Calibration sessions are published by the trusted admin workflow and are read-only to clients.
+    match /assessmentCalibrationSessions/{sessionId} {
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.participantUids.hasAny([request.auth.uid]));
+      allow create, update, delete: if false;
+    }
+    match /assessmentCalibrationAttendance/{attendanceId} {
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.participantUid == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+    match /assessmentCalibrationExampleReviews/{sessionId} {
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && exists(/databases/$(database)/documents/assessmentCalibrationSessions/$(sessionId)) && get(/databases/$(database)/documents/assessmentCalibrationSessions/$(sessionId)).data.participantUids.hasAny([request.auth.uid]));
+      allow create, update, delete: if false;
+    }
+    match /assessmentSubmissions/{submissionId} {
+      allow read, create, update, delete: if false;
     }
     match /careerEvidence/{evidenceId} {
       allow read: if isSuperAdmin() || (hasRole('student') && resource.data.studentId == request.auth.uid);
       allow create, update, delete: if false;
     }
     match /offers/{offerId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (hasRole('student') && resource.data.studentId == request.auth.uid) || (hasRole('institution') && resource.data.institutionId == request.auth.uid);
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid && hasCurrentCampaignConsent()) || (hasRole('student') && resource.data.studentId == request.auth.uid) || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid && hasCurrentCampaignConsent());
       allow create, update, delete: if false;
     }
     match /candidateProfiles/{profileId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid && get(/databases/$(database)/documents/students/$(resource.data.studentId)).data.campaignConsents[resource.data.campaignId].status == 'approved') || (hasRole('student') && resource.data.studentId == request.auth.uid);
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid && hasCurrentCandidateProjectionConsent()) || (hasRole('student') && resource.data.studentId == request.auth.uid);
       allow create, update, delete: if isSuperAdmin();
     }
     match /auditEvents/{eventId} {
@@ -47,19 +109,19 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /requirements/{requirementId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid);
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid);
       allow create, update, delete: if false;
     }
     match /campaigns/{campaignId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (hasRole('institution') && resource.data.targetedInstitutionIds.hasAny([request.auth.uid]));
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid && !resource.data.keys().hasAny(['candidateOpportunities'])) || (isEmpanelledInstitution() && resource.data.targetedInstitutionIds.hasAny([request.auth.uid]) && !resource.data.keys().hasAny(['candidateOpportunities']));
       allow create, update, delete: if false;
     }
     match /calls/{callId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (hasRole('institution') && resource.data.institutionId == request.auth.uid);
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid) || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid);
       allow create, update, delete: if false;
     }
     match /opportunities/{opportunityId} {
-      allow read: if isSuperAdmin() || (hasRole('employer') && resource.data.employerId == request.auth.uid) || (hasRole('student') && resource.data.studentId == request.auth.uid) || (hasRole('institution') && resource.data.institutionId == request.auth.uid);
+      allow read: if isSuperAdmin() || (isVerifiedEmployer() && resource.data.employerId == request.auth.uid && hasEmployerVisibleOpportunityConsent()) || (hasRole('student') && resource.data.studentId == request.auth.uid) || (isEmpanelledInstitution() && resource.data.institutionId == request.auth.uid);
       allow create, update, delete: if false;
     }
 

@@ -3,7 +3,7 @@ name: NexusTalent Production Gate
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, security/payment-integrity]
 
 jobs:
   quality-gate:
@@ -39,7 +39,7 @@ jobs:
       - name: Install Firebase CLI
         run: npm install --global firebase-tools@latest
       - name: Firestore/Auth emulator authorization tests
-        run: firebase emulators:exec --only auth,firestore "npm run test:firestore"
+        run: FIREBASE_PROJECT_ID=demo-nexustalent-integration FIREBASE_DATABASE_ID='(default)' firebase emulators:exec --project demo-nexustalent-integration --only auth,firestore "npm run test:firestore"
       - name: Build
         run: npm run build
       - name: Smoke start

@@ -34,8 +34,10 @@ import {
   TrendingUp,
   BarChart2,
 } from 'lucide-react';
-import { Employer, Institution, StudentCareerPassport, RecruitmentCampaign, CallForTalent, UserRole } from '../../types';
+import { Employer, Institution, StudentCareerPassport, RecruitmentCampaign, CallForTalent } from '../../types';
+import { approveAdminRoleChange, cancelAdminRoleChange, proposeAdminRoleChange, type AdminRole } from '../../lib/trustedRecruitmentClient';
 import { CareerEvidenceReviewPanel } from './CareerEvidenceReviewPanel';
+import { AssessmentSafeguardCasePanel } from './AssessmentSafeguardCasePanel';
 
 export const SuperAdminPortal: React.FC = () => {
   const { 
@@ -47,17 +49,19 @@ export const SuperAdminPortal: React.FC = () => {
     campaigns,
     studentOpportunities,
     registeredUsers,
-    provisionUserRole,
     updateEmployerVerification,
     updateInstitutionEmpanelment,
     updateStudentPlatformVerification,
   } = useTalentNetwork();
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'verification_queue' | 'users' | 'employers' | 'institutions' | 'students' | 'campaigns' | 'calls' | 'liquidity_balancer'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'verification_queue' | 'users' | 'employers' | 'institutions' | 'students' | 'campaigns' | 'calls' | 'liquidity_balancer' | 'assessment_safeguards'>('overview');
   const [searchTerm, setSearchTerm] = useState('');
-  const [provisioningLoading, setProvisioningLoading] = useState(false);
+  const [roleActionLoading, setRoleActionLoading] = useState(false);
+  const [roleActionMessage, setRoleActionMessage] = useState<string | null>(null);
+  const [lifecycleRequestId, setLifecycleRequestId] = useState('');
+  const [roleProposalExpiresAt, setRoleProposalExpiresAt] = useState<string | null>(null);
   const [selectedUserToProvision, setSelectedUserToProvision] = useState<string | null>(null);
-  const [targetRoleToAssign, setTargetRoleToAssign] = useState<UserRole>('student');
+  const [targetRoleToAssign, setTargetRoleToAssign] = useState<AdminRole>('student');
 
   // Filters
   const [employerFilter, setEmployerFilter] = useState<'all' | 'verified' | 'pending' | 'rejected'>('all');
@@ -134,17 +138,48 @@ export const SuperAdminPortal: React.FC = () => {
     setAdminNotesInput('');
   };
 
-  // User RBAC Role Provisioning Action
-  const handleProvisionRole = async (targetUid: string, role: UserRole) => {
-    setProvisioningLoading(true);
+  // Dual-control administrator identity lifecycle. Proposals never change the role until a different administrator approves.
+  const handleProposeRoleChange = async (targetUid: string, role: AdminRole) => {
+    setRoleActionLoading(true);
+    setRoleActionMessage(null);
     try {
-      await provisionUserRole(targetUid, role);
-      showFeedback(`Successfully provisioned role "${role.toUpperCase()}" for user ID: ${targetUid}`);
+      const result = await proposeAdminRoleChange(targetUid, role);
+      setLifecycleRequestId(result.lifecycleRequestId);
+      setRoleProposalExpiresAt(result.expiresAt || null);
+      setRoleActionMessage(result.replayed ? `Existing proposal: ${result.status}` : 'Proposal recorded. It expires in seven days unless approved or cancelled. A different super-admin must approve it.');
       setSelectedUserToProvision(null);
     } catch (err: any) {
-      showFeedback(`Failed to provision role: ${err.message || 'Permission denied'}`);
+      setRoleActionMessage(`Proposal failed: ${err.message || 'Request rejected'}`);
     } finally {
-      setProvisioningLoading(false);
+      setRoleActionLoading(false);
+    }
+  };
+
+  const handleApproveRoleChange = async () => {
+    setRoleActionLoading(true);
+    setRoleActionMessage(null);
+    try {
+      const result = await approveAdminRoleChange(lifecycleRequestId.trim());
+      setRoleActionMessage(result.status === 'completed'
+        ? 'Role change completed and Firebase Auth claims synchronized.'
+        : `Role change state: ${result.status}. Do not treat this as complete until status is completed.`);
+    } catch (err: any) {
+      setRoleActionMessage(`Approval/reconciliation required: ${err.message || 'Request rejected'}`);
+    } finally {
+      setRoleActionLoading(false);
+    }
+  };
+
+  const handleCancelRoleChange = async () => {
+    setRoleActionLoading(true);
+    setRoleActionMessage(null);
+    try {
+      const result = await cancelAdminRoleChange(lifecycleRequestId.trim());
+      setRoleActionMessage(`Role proposal state: ${result.status}.`);
+    } catch (err: any) {
+      setRoleActionMessage(`Cancellation failed: ${err.message || 'Request rejected'}`);
+    } finally {
+      setRoleActionLoading(false);
     }
   };
 
@@ -230,6 +265,7 @@ export const SuperAdminPortal: React.FC = () => {
           { id: 'students', label: 'Students & Candidates', count: students.length },
           { id: 'campaigns', label: 'Hiring Drives', count: campaigns.length },
           { id: 'calls', label: 'College Invitations', count: callsForTalent.length },
+          { id: 'assessment_safeguards', label: 'Assessment Safeguards', count: null },
           { id: 'liquidity_balancer', label: 'Liquidity & Demand Heatmap', count: 'LIVE' },
         ].map((tab) => (
           <button
@@ -254,6 +290,8 @@ export const SuperAdminPortal: React.FC = () => {
           </button>
         ))}
       </div>
+
+      {activeTab === 'assessment_safeguards' && <AssessmentSafeguardCasePanel />}
 
       {/* TAB 1: OVERVIEW */}
       {activeTab === 'overview' && (
@@ -649,7 +687,7 @@ export const SuperAdminPortal: React.FC = () => {
                   User Role Provisioning & Access Control
                 </h3>
                 <p className="text-xs text-slate-500 font-mono mt-1">
-                  Enforced via Firestore Security Rules. Roles cannot be escalated on client registration.
+                  Role changes require two distinct super-admins. Pending proposals expire after seven days and can be cancelled by their proposer.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -676,6 +714,42 @@ export const SuperAdminPortal: React.FC = () => {
               </div>
             </div>
 
+            <div className="border border-amber-300 bg-amber-50 p-4 space-y-3">
+              <div className="text-xs font-bold uppercase text-amber-900">Two-administrator role approval</div>
+              <p className="text-[11px] text-amber-900">A proposal does not change access. It expires seven days after creation unless a different super-admin approves it. The proposing administrator may cancel it while it is awaiting approval. Approval updates the stored role, synchronizes Firebase Auth claims, and revokes refresh tokens. Super-admin promotion/demotion is not supported.</p>
+              {roleActionMessage && <div role="status" className="text-xs text-slate-800 break-words">{roleActionMessage}</div>}
+              {roleProposalExpiresAt && <div className="text-[11px] text-amber-900">Approval deadline: <strong>{new Date(roleProposalExpiresAt).toLocaleString()}</strong></div>}
+              {lifecycleRequestId && <div className="space-y-1">
+                <label className="block text-[10px] font-bold uppercase text-slate-700">Lifecycle request ID — share with the approving administrator</label>
+                <input readOnly value={lifecycleRequestId} className="w-full bg-white border border-slate-300 p-2 text-[11px] font-mono text-slate-900 select-all" />
+              </div>}
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  value={lifecycleRequestId}
+                  onChange={(e) => setLifecycleRequestId(e.target.value)}
+                  placeholder="Paste 64-character lifecycle request ID"
+                  aria-label="Lifecycle request ID for approval"
+                  className="flex-1 bg-white border border-slate-300 p-2 text-xs font-mono text-slate-900"
+                />
+                <button
+                  type="button"
+                  disabled={roleActionLoading || !/^[a-f0-9]{64}$/.test(lifecycleRequestId.trim())}
+                  onClick={handleCancelRoleChange}
+                  className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold uppercase disabled:opacity-50"
+                >
+                  {roleActionLoading ? 'Processing...' : 'Cancel my pending proposal'}
+                </button>
+                <button
+                  type="button"
+                  disabled={roleActionLoading || !/^[a-f0-9]{64}$/.test(lifecycleRequestId.trim())}
+                  onClick={handleApproveRoleChange}
+                  className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase disabled:opacity-50"
+                >
+                  {roleActionLoading ? 'Processing...' : 'Approve as second admin'}
+                </button>
+              </div>
+            </div>
+
             {/* Users Directory Table */}
             <div className="overflow-x-auto border border-slate-200">
               <table className="w-full text-left text-xs font-mono">
@@ -685,7 +759,7 @@ export const SuperAdminPortal: React.FC = () => {
                     <th className="py-3 px-4">Firebase UID</th>
                     <th className="py-3 px-4 text-center">Current Role</th>
                     <th className="py-3 px-4 text-center">Status</th>
-                    <th className="py-3 px-4 text-right">Provision Role Action</th>
+                    <th className="py-3 px-4 text-right">Dual-Control Role Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-slate-900">
@@ -724,31 +798,31 @@ export const SuperAdminPortal: React.FC = () => {
                           </span>
                         </td>
                         <td className="py-3.5 px-4 text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            <select
-                              value={selectedUserToProvision === userRecord.uid ? targetRoleToAssign : userRecord.role}
-                              onChange={(e) => {
-                                setSelectedUserToProvision(userRecord.uid);
-                                setTargetRoleToAssign(e.target.value as UserRole);
-                              }}
-                              className="bg-slate-50 text-[11px] text-slate-900 p-1.5 border border-slate-300 focus:border-indigo-600 focus:outline-none"
-                            >
-                              <option value="student">student</option>
-                              <option value="institution">institution</option>
-                              <option value="employer">employer</option>
-                              <option value="super_admin">super_admin</option>
-                            </select>
-                            <button
-                              disabled={provisioningLoading}
-                              onClick={() => handleProvisionRole(
-                                userRecord.uid, 
-                                selectedUserToProvision === userRecord.uid ? targetRoleToAssign : userRecord.role
-                              )}
-                              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold uppercase transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              {provisioningLoading && selectedUserToProvision === userRecord.uid ? 'Saving...' : 'Apply Role'}
-                            </button>
-                          </div>
+                          {userRecord.role === 'super_admin' ? (
+                            <span className="text-[10px] text-slate-500">Protected role — changes disabled</span>
+                          ) : (
+                            <div className="flex items-center justify-end gap-2">
+                              <select
+                                value={selectedUserToProvision === userRecord.uid ? targetRoleToAssign : userRecord.role}
+                                onChange={(e) => {
+                                  setSelectedUserToProvision(userRecord.uid);
+                                  setTargetRoleToAssign(e.target.value as AdminRole);
+                                }}
+                                className="bg-slate-50 text-[11px] text-slate-900 p-1.5 border border-slate-300 focus:border-indigo-600 focus:outline-none"
+                              >
+                                <option value="student">student</option>
+                                <option value="institution">institution</option>
+                                <option value="employer">employer</option>
+                              </select>
+                              <button
+                                disabled={roleActionLoading || (selectedUserToProvision === userRecord.uid ? targetRoleToAssign : userRecord.role) === userRecord.role}
+                                onClick={() => handleProposeRoleChange(userRecord.uid, selectedUserToProvision === userRecord.uid ? targetRoleToAssign as AdminRole : userRecord.role as AdminRole)}
+                                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold uppercase transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                {roleActionLoading && selectedUserToProvision === userRecord.uid ? 'Submitting...' : 'Propose'}
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}

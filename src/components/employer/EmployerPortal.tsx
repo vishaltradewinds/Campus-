@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useAuth } from '../../context/AuthContext';
 import { useTalentNetwork } from '../../context/TalentNetworkContext';
 import {
   Briefcase,
@@ -46,6 +47,10 @@ export const EmployerPortal: React.FC = () => {
     getInstitutionMatchesForRequirement,
     getStudentMatchesForRequirement,
     sendCallForTalent,
+    resolveCallCounter,
+    reviewCandidateAssessment,
+    recordCalibrationAttendance,
+    recordAssessmentAccommodationFulfilment,
     advanceCandidateStage,
   } = useTalentNetwork();
 
@@ -61,6 +66,10 @@ export const EmployerPortal: React.FC = () => {
   const [callSuccessMessage, setCallSuccessMessage] = useState<string | null>(null);
   const [studentSearchQuery, setStudentSearchQuery] = useState('');
   const [selectedCandidateDetail, setSelectedCandidateDetail] = useState<StudentCandidateMatch | null>(null);
+  const [aiInsightLoadingKey, setAiInsightLoadingKey] = useState<string | null>(null);
+  const [aiInsightResults, setAiInsightResults] = useState<Record<string, { score: number; topMatchingStrengths: string[]; areasForRampUp: string[]; recommendation: string }>>({});
+  const [aiInsightErrors, setAiInsightErrors] = useState<Record<string, string>>({});
+  const { user } = useAuth();
   
   // Bulk Candidate Operations State
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([]);
@@ -73,14 +82,27 @@ export const EmployerPortal: React.FC = () => {
     role: string;
   } | null>(null);
   const [scorecardRatings, setScorecardRatings] = useState({
-    technicalRigor: 4,
-    problemSolving: 4,
-    communication: 4,
-    cultureAlignment: 5,
-    recommendation: 'hire' as 'strong_hire' | 'hire' | 'borderline' | 'no_hire',
+    technicalRigor: 0,
+    problemSolving: 0,
+    communication: 0,
+    roleSpecificJudgment: 0,
+    recommendation: '' as '' | 'strong_hire' | 'hire' | 'no_hire',
     notes: '',
   });
   const [scorecardSuccessToast, setScorecardSuccessToast] = useState<string | null>(null);
+  const [scorecardError, setScorecardError] = useState<string | null>(null);
+  const [assessmentReviewCandidate, setAssessmentReviewCandidate] = useState<{ opportunity: any; studentName: string; institutionName: string; role: string } | null>(null);
+  const [assessmentCriterionScores, setAssessmentCriterionScores] = useState<Record<string, { score: number; evidenceNotes: string }>>({});
+  const [assessmentReviewDecision, setAssessmentReviewDecision] = useState<'' | 'pass' | 'fail'>('');
+  const [assessmentReviewNotes, setAssessmentReviewNotes] = useState('');
+  const [assessmentConflictDeclaration, setAssessmentConflictDeclaration] = useState<'unanswered' | 'none' | 'conflict'>('unanswered');
+  const [assessmentCalibrationAcknowledged, setAssessmentCalibrationAcknowledged] = useState(false);
+  const [assessmentCalibrationSessionId, setAssessmentCalibrationSessionId] = useState('');
+  const [assessmentReviewError, setAssessmentReviewError] = useState<string | null>(null);
+  const [assessmentSubmission, setAssessmentSubmission] = useState<{ templateId: string; rubricSnapshot?: { version: string; title: string; criteria: Array<{ id: string; label: string; weight: number; anchors: { 1: string; 3: string; 5: string } }> } | null; responseText: string; submittedAt: string; responseHash: string } | null>(null);
+  const [assessmentSubmissionLoading, setAssessmentSubmissionLoading] = useState(false);
+  const [accommodationFulfilmentDetails, setAccommodationFulfilmentDetails] = useState<Record<string, string>>({});
+  const [accommodationFulfilmentBusy, setAccommodationFulfilmentBusy] = useState<string | null>(null);
 
   const activeRequirement =
     requirements.find((r) => r.id === selectedReqId) || requirements[0] || null;
@@ -100,6 +122,31 @@ export const EmployerPortal: React.FC = () => {
         m.student.skills.some((s) => s.name.toLowerCase().includes(studentSearchQuery.toLowerCase()))
       )
     : [];
+
+  const handleRequestAiInsights = async (studentId: string) => {
+    if (!user || !activeCampaign) return;
+    const campaignId = activeCampaign.id;
+    const key = `${campaignId}:${studentId}`;
+    setAiInsightLoadingKey(key);
+    setAiInsightErrors((current) => ({ ...current, [key]: '' }));
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch('/api/gemini/match-insights', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ campaignId, studentId }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.success || !payload?.data) {
+        throw new Error(typeof payload?.error === 'string' ? payload.error : 'AI insights are unavailable. Review the candidate evidence manually.');
+      }
+      setAiInsightResults((current) => ({ ...current, [key]: payload.data }));
+    } catch (error) {
+      setAiInsightErrors((current) => ({ ...current, [key]: error instanceof Error ? error.message : 'AI insights are unavailable. Review the candidate evidence manually.' }));
+    } finally {
+      setAiInsightLoadingKey(null);
+    }
+  };
 
   const handleToggleInstitutionSelect = (id: string) => {
     setSelectedInstIds((prev) =>
@@ -143,6 +190,16 @@ export const EmployerPortal: React.FC = () => {
     }
   };
 
+  const handleResolveCallCounter = async (callId: string, decision: 'accepted' | 'declined') => {
+    try {
+      await resolveCallCounter(callId, decision);
+      setCallSuccessMessage(decision === 'accepted' ? 'Institution counteroffer accepted. The agreed extension is now active.' : 'Institution counteroffer declined.');
+    } catch (error) {
+      console.error('Counteroffer resolution failed', error);
+      setCallSuccessMessage('Counteroffer could not be resolved. Refresh the call and try again.');
+    }
+  };
+
   const handleSelectTopMatches = () => {
     const topIds = studentMatches
       .filter((m) => !m.visibilityDenied && m.candidateFitScore >= 85)
@@ -150,21 +207,102 @@ export const EmployerPortal: React.FC = () => {
     setSelectedCandidateIds(topIds);
   };
 
-  const handleBatchAdvanceCandidates = (targetStage: 'shortlisted' | 'interviewing' | 'offered') => {
+  const handleBatchAdvanceCandidates = async (targetStage: 'shortlisted' | 'interviewing' | 'offered') => {
     if (selectedCandidateIds.length === 0) return;
-    let count = 0;
-    selectedCandidateIds.forEach((studentId) => {
+    const tasks = selectedCandidateIds.map(async (studentId) => {
       const opp = studentOpportunities.find(
         (o) => o.studentId === studentId && (o.campaignId === activeCampaign?.id || !o.campaignId)
       );
-      if (opp) {
-        advanceCandidateStage(opp.id, targetStage, targetStage === 'offered' ? { offer: { salaryLPA: Number(activeRequirement?.salaryMinLPA || 0), terms: `Campus offer for ${activeRequirement?.role || opp.role || 'the selected role'}.` } } : undefined);
-        count++;
-      }
+      if (!opp) return false;
+      await advanceCandidateStage(opp.id, targetStage, targetStage === 'offered' ? { offer: { salaryLPA: Number(activeRequirement?.salaryMinLPA || 0), terms: `Campus offer for ${activeRequirement?.role || opp.role || 'the selected role'}.` } } : undefined);
+      return true;
     });
-    setCallSuccessMessage(`Batch Action Executed: Advanced ${count || selectedCandidateIds.length} candidate(s) to "${targetStage.toUpperCase()}"!`);
+    const results = await Promise.allSettled(tasks);
+    const succeeded = results.filter(result => result.status === 'fulfilled' && result.value).length;
+    const failed = selectedCandidateIds.length - succeeded;
+    setCallSuccessMessage(`Batch ${targetStage.toUpperCase()}: ${succeeded} completed; ${failed} not advanced. Review consent and assessment gates for failures.`);
     setSelectedCandidateIds([]);
-    setTimeout(() => setCallSuccessMessage(null), 5000);
+    setTimeout(() => setCallSuccessMessage(null), 7000);
+  };
+
+  const handleOpenAssessmentReview = async (candidate: { opportunity: any; studentName: string; institutionName: string; role: string }) => {
+    setAssessmentReviewCandidate(candidate);
+    setAssessmentCriterionScores({});
+    setAssessmentReviewDecision('');
+    setAssessmentReviewNotes('');
+    setAssessmentConflictDeclaration('unanswered');
+    setAssessmentCalibrationAcknowledged(false);
+    setAssessmentCalibrationSessionId('');
+    setAssessmentReviewError(null);
+    setAssessmentSubmission(null);
+    setAssessmentSubmissionLoading(true);
+    try {
+      if (!user) throw new Error('Authentication is required');
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/recruitment/assessment-submissions/${encodeURIComponent(candidate.opportunity.id)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error(`Assessment retrieval failed (${response.status})`);
+      const result = await response.json();
+      setAssessmentSubmission(result.submission);
+      setAssessmentCriterionScores(Object.fromEntries((result.submission?.rubricSnapshot?.criteria || []).map((criterion: { id: string }) => [criterion.id, { score: 0, evidenceNotes: '' }])));
+    } catch (error) {
+      console.error('Assessment submission retrieval failed', error);
+      setAssessmentReviewError('The assessment response could not be retrieved. Confirm current candidate consent and retry.');
+    } finally {
+      setAssessmentSubmissionLoading(false);
+    }
+  };
+
+  const handleSubmitAssessmentReview = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!assessmentReviewCandidate || !assessmentSubmission?.rubricSnapshot || assessmentSubmissionLoading || !assessmentReviewDecision || assessmentReviewNotes.trim().length < 10 || assessmentConflictDeclaration !== 'none' || !assessmentCalibrationAcknowledged || assessmentCalibrationSessionId.trim().length < 8) {
+      setAssessmentReviewError('A published rubric, pass/fail decision and meaningful review notes are required.');
+      return;
+    }
+    const criterionScores = assessmentSubmission.rubricSnapshot.criteria.map((criterion) => ({
+      criterionId: criterion.id,
+      score: assessmentCriterionScores[criterion.id]?.score || 0,
+      evidenceNotes: assessmentCriterionScores[criterion.id]?.evidenceNotes || '',
+    }));
+    if (criterionScores.some((entry) => entry.score < 1 || entry.score > 5 || entry.evidenceNotes.trim().length < 10)) {
+      setAssessmentReviewError('Score every criterion from 1 to 5 and record at least 10 characters of criterion-specific evidence.');
+      return;
+    }
+    try {
+      await reviewCandidateAssessment(assessmentReviewCandidate.opportunity.id, criterionScores, assessmentReviewDecision, assessmentReviewNotes.trim(), 'none', assessmentCalibrationAcknowledged, assessmentCalibrationSessionId.trim());
+      setAssessmentReviewCandidate(null);
+      setCallSuccessMessage(assessmentReviewDecision === 'pass' ? 'Assessment review passed. The candidate is now eligible for shortlisting.' : 'Assessment review recorded as not passed.');
+    } catch (error) {
+      console.error('Assessment review failed', error);
+      setAssessmentReviewError('Assessment review could not be saved. Refresh the opportunity and retry.');
+    }
+  };
+
+  const handleReportAccommodationFulfilment = async (opportunity: any) => {
+    const caseId = String(opportunity.assessmentAccommodationCaseId || '');
+    const details = String(accommodationFulfilmentDetails[caseId] || '').trim();
+    if (!caseId || details.length < 20 || details.length > 1000) return;
+    setAccommodationFulfilmentBusy(caseId);
+    try {
+      await recordAssessmentAccommodationFulfilment(caseId, details);
+      setAccommodationFulfilmentDetails(prev => ({ ...prev, [caseId]: '' }));
+      setCallSuccessMessage('Accommodation delivery attestation recorded. Candidate confirmation is still required.');
+    } catch {
+      setCallSuccessMessage('Accommodation delivery attestation could not be recorded. Confirm case status and employer authorization.');
+    } finally { setAccommodationFulfilmentBusy(null); }
+  };
+
+  const handleAttestCalibrationAttendance = async () => {
+    const sessionId = assessmentCalibrationSessionId.trim();
+    if (sessionId.length < 8) { setAssessmentReviewError('Enter a valid published calibration session ID first.'); return; }
+    try {
+      await recordCalibrationAttendance(sessionId);
+      setAssessmentReviewError(null);
+      setCallSuccessMessage('Calibration attendance self-attestation recorded. This is not independent proof of attendance.');
+    } catch {
+      setAssessmentReviewError('Attendance could not be recorded. Confirm that you are a listed participant in this published session.');
+    }
   };
 
   const handleOpenScorecard = (candidate: {
@@ -174,36 +312,48 @@ export const EmployerPortal: React.FC = () => {
     role: string;
   }) => {
     setActiveScorecardCandidate(candidate);
+    setScorecardError(null);
     setScorecardRatings({
-      technicalRigor: 4,
-      problemSolving: 4,
-      communication: 4,
-      cultureAlignment: 5,
-      recommendation: 'hire',
+      technicalRigor: 0,
+      problemSolving: 0,
+      communication: 0,
+      roleSpecificJudgment: 0,
+      recommendation: '',
       notes: '',
     });
   };
 
-  const handleSubmitScorecard = () => {
+  const handleSubmitScorecard = async () => {
     if (!activeScorecardCandidate) return;
+    if ([scorecardRatings.technicalRigor, scorecardRatings.problemSolving, scorecardRatings.communication, scorecardRatings.roleSpecificJudgment].some(value => value < 1) || !scorecardRatings.recommendation || scorecardRatings.notes.trim().length < 10) {
+      setScorecardError('Complete all four ratings, choose a hiring recommendation, and provide at least 10 characters of evidence-based notes.');
+      return;
+    }
+    setScorecardError(null);
     const opp = activeScorecardCandidate.opportunity;
     const overallRating = Math.round(
       (scorecardRatings.technicalRigor +
         scorecardRatings.problemSolving +
         scorecardRatings.communication +
-        scorecardRatings.cultureAlignment) / 4
+        scorecardRatings.roleSpecificJudgment) / 4
     );
 
-    const formattedFeedback = `[RUBRIC EVALUATION] Rigor: ${scorecardRatings.technicalRigor}/5, Logic: ${scorecardRatings.problemSolving}/5, Comms: ${scorecardRatings.communication}/5, Culture: ${scorecardRatings.cultureAlignment}/5. Verdict: ${scorecardRatings.recommendation.toUpperCase()}. Notes: ${scorecardRatings.notes || 'Meets campus hiring baseline.'}`;
+    const formattedFeedback = `[RUBRIC EVALUATION] Rigor: ${scorecardRatings.technicalRigor}/5, Logic: ${scorecardRatings.problemSolving}/5, Comms: ${scorecardRatings.communication}/5, Role-specific judgment: ${scorecardRatings.roleSpecificJudgment}/5. Verdict: ${scorecardRatings.recommendation.toUpperCase()}. Notes: ${scorecardRatings.notes || 'Meets campus hiring baseline.'}`;
 
     if (opp?.id) {
       const nextStage = scorecardRatings.recommendation === 'no_hire' ? 'rejected' : 'offered';
-      advanceCandidateStage(opp.id, nextStage, nextStage === 'offered' ? {
-        interviewFeedback: formattedFeedback,
-        offer: { salaryLPA: Number(opp.salaryLPA || activeRequirement?.salaryMinLPA || 0), terms: `Offer issued after employer scorecard approval for ${opp.role || activeRequirement?.role || 'the selected role'}.` },
-      } : {
-        interviewFeedback: formattedFeedback,
-      });
+      try {
+        await advanceCandidateStage(opp.id, nextStage, nextStage === 'offered' ? {
+          interviewFeedback: formattedFeedback,
+          offer: { salaryLPA: Number(opp.salaryLPA || activeRequirement?.salaryMinLPA || 0), terms: `Offer issued after employer scorecard approval for ${opp.role || activeRequirement?.role || 'the selected role'}.` },
+        } : {
+          interviewFeedback: formattedFeedback,
+        });
+      } catch (error) {
+        console.error('Interview scorecard transition failed', error);
+        setScorecardSuccessToast('Scorecard transition was not saved. Refresh the opportunity and retry.');
+        return;
+      }
     }
 
     setScorecardSuccessToast(`Evaluation scorecard recorded for ${activeScorecardCandidate.studentName}. Verdict: ${scorecardRatings.recommendation.toUpperCase()} (Rating: ${overallRating}/5)`);
@@ -211,20 +361,26 @@ export const EmployerPortal: React.FC = () => {
     setTimeout(() => setScorecardSuccessToast(null), 5000);
   };
 
-  // Funnel calculations for active campaign
-  const funnel = activeCampaign?.funnel || {
-    requiredVacancies: 300,
-    institutionsInvited: 25,
-    institutionsAccepted: 22,
-    studentsInvited: 14800,
-    applicationsConsented: 9200,
-    assessmentsCompleted: 7100,
-    shortlisted: 2100,
-    interviewed: 1400,
-    offersMade: 620,
-    offersAccepted: 560,
-    joined: 510,
+  // Display only persisted campaign activity; never substitute illustrative figures for live metrics.
+  const funnel = {
+    requiredVacancies: Number(activeCampaign?.funnel?.requiredVacancies ?? activeCampaign?.requirement?.vacancies ?? 0),
+    institutionsInvited: Number(activeCampaign?.funnel?.institutionsInvited ?? 0),
+    institutionsAccepted: Number(activeCampaign?.funnel?.institutionsAccepted ?? 0),
+    studentsInvited: Number(activeCampaign?.funnel?.studentsInvited ?? 0),
+    applicationsConsented: Number(activeCampaign?.funnel?.applicationsConsented ?? 0),
+    assessmentsCompleted: Number(activeCampaign?.funnel?.assessmentsCompleted ?? 0),
+    shortlisted: Number(activeCampaign?.funnel?.shortlisted ?? 0),
+    interviewed: Number(activeCampaign?.funnel?.interviewed ?? 0),
+    offersMade: Number(activeCampaign?.funnel?.offersMade ?? 0),
+    offersAccepted: Number(activeCampaign?.funnel?.offersAccepted ?? 0),
+    joined: Number(activeCampaign?.funnel?.joined ?? 0),
   };
+  const hireCompletionPct = funnel.requiredVacancies > 0
+    ? Math.min(100, Math.round((funnel.joined / funnel.requiredVacancies) * 100))
+    : 0;
+  const optedInPct = funnel.studentsInvited > 0
+    ? Math.min(100, Math.round((funnel.applicationsConsented / funnel.studentsInvited) * 100))
+    : 0;
 
   return (
     <div className="space-y-6 pb-12 font-sans text-slate-900">
@@ -239,9 +395,9 @@ export const EmployerPortal: React.FC = () => {
             <div>
               <div className="flex items-center space-x-2">
                 <h1 className="text-2xl font-black uppercase italic tracking-tight text-slate-900">{currentEmployer.name}</h1>
-                <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-mono font-bold uppercase bg-slate-100 text-indigo-600 border border-slate-300">
+                <span className={`inline-flex items-center px-2 py-0.5 text-[10px] font-mono font-bold uppercase border border-slate-300 ${currentEmployer.verificationStatus === 'verified' ? 'bg-slate-100 text-indigo-600' : 'bg-amber-50 text-amber-700'}`}>
                   <ShieldCheck className="w-3 h-3 mr-1" />
-                  VERIFIED EMPLOYER
+                  {currentEmployer.verificationStatus === 'verified' ? 'VERIFIED EMPLOYER' : currentEmployer.verificationStatus === 'rejected' ? 'VERIFICATION REJECTED' : 'VERIFICATION PENDING'}
                 </span>
               </div>
               <p className="text-xs font-mono text-slate-500 mt-1 flex items-center space-x-3">
@@ -261,7 +417,9 @@ export const EmployerPortal: React.FC = () => {
             <button
               id="create-demand-btn"
               onClick={() => setIsDemandModalOpen(true)}
-              className="inline-flex items-center space-x-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-mono font-black uppercase text-xs tracking-wider transition-all cursor-pointer"
+              disabled={currentEmployer.verificationStatus !== 'verified'}
+              title={currentEmployer.verificationStatus !== 'verified' ? 'Employer verification is required before posting a hiring requirement.' : undefined}
+              className="inline-flex items-center space-x-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-mono font-black uppercase text-xs tracking-wider transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Plus className="w-4 h-4" />
               <span>POST NEW JOB OPENING</span>
@@ -445,7 +603,7 @@ export const EmployerPortal: React.FC = () => {
                 </h3>
               </div>
               <span className="text-xs font-mono font-bold px-3 py-1 bg-white text-indigo-600 border border-slate-300">
-                TARGET: {funnel.requiredVacancies} HIRES ({Math.round((funnel.joined / funnel.requiredVacancies) * 100)}% COMPLETED)
+                TARGET: {funnel.requiredVacancies} HIRES ({hireCompletionPct}% COMPLETED)
               </span>
             </div>
 
@@ -469,20 +627,20 @@ export const EmployerPortal: React.FC = () => {
                 <span className="text-[9px] font-mono uppercase text-slate-500 block">Applied</span>
                 <span className="text-lg font-mono font-black text-slate-900">{funnel.applicationsConsented.toLocaleString()}</span>
                 <span className="text-[9px] font-mono text-indigo-600 block mt-0.5">
-                  {Math.round((funnel.applicationsConsented / funnel.studentsInvited) * 100)}% Opted In
+                  {optedInPct}% Opted In
                 </span>
               </div>
 
               <div className="bg-white p-3 border border-slate-200 text-center">
-                <span className="text-[9px] font-mono uppercase text-slate-500 block">Tests Taken</span>
+                <span className="text-[9px] font-mono uppercase text-slate-500 block">Assessments Submitted</span>
                 <span className="text-lg font-mono font-black text-slate-900">{funnel.assessmentsCompleted.toLocaleString()}</span>
-                <span className="text-[9px] font-mono text-slate-500 block mt-0.5">Coding Tests</span>
+                <span className="text-[9px] font-mono text-slate-500 block mt-0.5">Submitted for review</span>
               </div>
 
               <div className="bg-white p-3 border border-slate-200 text-center">
                 <span className="text-[9px] font-mono uppercase text-slate-500 block">Shortlisted</span>
                 <span className="text-lg font-mono font-black text-slate-900">{funnel.shortlisted.toLocaleString()}</span>
-                <span className="text-[9px] font-mono text-indigo-600 block mt-0.5">Top Scorers</span>
+                <span className="text-[9px] font-mono text-indigo-600 block mt-0.5">Employer reviewed</span>
               </div>
 
               <div className="bg-white p-3 border border-slate-200 text-center">
@@ -510,12 +668,8 @@ export const EmployerPortal: React.FC = () => {
                 <span>RECRUITMENT CONVERSION FLOW</span>
                 <span className="text-indigo-600">{funnel.joined} / {funnel.requiredVacancies} POSITIONS FILLED</span>
               </div>
-              <div className="w-full h-3 bg-white border border-slate-300 flex overflow-hidden">
-                <div className="bg-white/30 h-full" style={{ width: '30%' }} title="Invited pool" />
-                <div className="bg-white/50 h-full" style={{ width: '25%' }} title="Applied & Consented" />
-                <div className="bg-white/70 h-full" style={{ width: '20%' }} title="Assessed" />
-                <div className="bg-white h-full" style={{ width: '15%' }} title="Interviewed" />
-                <div className="bg-indigo-600 h-full" style={{ width: '10%' }} title="Joined" />
+              <div className="w-full h-3 bg-white border border-slate-300 overflow-hidden" aria-label={`${hireCompletionPct}% of hiring target completed`}>
+                <div className="bg-indigo-600 h-full transition-all" style={{ width: `${hireCompletionPct}%` }} title={`${funnel.joined} of ${funnel.requiredVacancies} positions filled`} />
               </div>
             </div>
           </div>
@@ -574,6 +728,12 @@ export const EmployerPortal: React.FC = () => {
                           </span>
                         ) : (
                           <span className="text-slate-500">-</span>
+                        )}
+                        {call.status === 'counter' && (
+                          <div className="mt-2 flex justify-end gap-2">
+                            <button type="button" onClick={() => void handleResolveCallCounter(call.id, 'accepted')} className="px-2 py-1 text-[10px] font-mono font-bold uppercase bg-indigo-600 text-white hover:bg-indigo-700">Accept counter</button>
+                            <button type="button" onClick={() => void handleResolveCallCounter(call.id, 'declined')} className="px-2 py-1 text-[10px] font-mono font-bold uppercase border border-slate-300 text-slate-600 hover:bg-slate-100">Decline</button>
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -946,6 +1106,19 @@ export const EmployerPortal: React.FC = () => {
                           : alignmentPoints[0]}
                       </p>
                     </div>
+                    {aiInsightResults[`${activeCampaign?.id}:${student.id}`] && (
+                      <div className="mt-3 p-3 border border-indigo-200 bg-indigo-50/60 text-xs space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold uppercase text-indigo-700">AI decision support</span>
+                          <span className="font-mono font-black text-indigo-700">{aiInsightResults[`${activeCampaign?.id}:${student.id}`].score}% evidence alignment</span>
+                        </div>
+                        <p className="text-[10px] text-slate-600">Advisory only. A human must review the underlying evidence; this is not a hiring decision.</p>
+                        <div><strong className="text-slate-800">Strengths:</strong><ul className="list-disc pl-4 text-slate-700">{aiInsightResults[`${activeCampaign?.id}:${student.id}`].topMatchingStrengths.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
+                        <div><strong className="text-slate-800">Development areas:</strong><ul className="list-disc pl-4 text-slate-700">{aiInsightResults[`${activeCampaign?.id}:${student.id}`].areasForRampUp.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
+                        <p className="text-slate-700">{aiInsightResults[`${activeCampaign?.id}:${student.id}`].recommendation}</p>
+                      </div>
+                    )}
+                    {aiInsightErrors[`${activeCampaign?.id}:${student.id}`] && <p role="status" className="mt-2 text-[10px] text-rose-600">{aiInsightErrors[`${activeCampaign?.id}:${student.id}`]}</p>}
                   </div>
 
                   {/* Actions / Stage */}
@@ -965,6 +1138,17 @@ export const EmployerPortal: React.FC = () => {
                     </div>
 
                     <div className="flex items-center space-x-2">
+                      {!visibilityDenied && activeCampaign && (
+                        <button
+                          type="button"
+                          disabled={!user || aiInsightLoadingKey === `${activeCampaign.id}:${student.id}`}
+                          onClick={() => handleRequestAiInsights(student.id)}
+                          className="px-2.5 py-1 text-xs font-mono font-bold uppercase text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 cursor-pointer"
+                          title="Generate consent-checked, job-related AI explanation for human review"
+                        >
+                          {aiInsightLoadingKey === `${activeCampaign.id}:${student.id}` ? 'Analyzing…' : 'AI Insights'}
+                        </button>
+                      )}
                       <button
                         onClick={() =>
                           setSelectedCandidateDetail({
@@ -984,13 +1168,35 @@ export const EmployerPortal: React.FC = () => {
                         Profile
                       </button>
 
-                      {!visibilityDenied && activeOpp && activeOpp.stage === 'assessment_completed' && (
+                      {!visibilityDenied && activeOpp && ['approved', 'alternative_offered'].includes(activeOpp.assessmentAccommodationOutcome || '') && activeOpp.assessmentAccommodationStatus === 'resolved' && (
+                        <div className="w-full max-w-xl p-3 border border-indigo-200 bg-indigo-50 space-y-2">
+                          <div className="text-[10px] font-mono font-bold uppercase text-indigo-800">Accommodation delivery attestation</div>
+                          <textarea value={accommodationFulfilmentDetails[activeOpp.assessmentAccommodationCaseId] || ''} onChange={event => setAccommodationFulfilmentDetails(prev => ({ ...prev, [activeOpp.assessmentAccommodationCaseId]: event.target.value }))} rows={2} maxLength={1000} placeholder="Describe the adjustment actually provided. Do not include diagnoses or sensitive health details." className="w-full border border-slate-300 p-2 text-xs bg-white" />
+                          <button type="button" disabled={accommodationFulfilmentBusy === activeOpp.assessmentAccommodationCaseId || (accommodationFulfilmentDetails[activeOpp.assessmentAccommodationCaseId] || '').trim().length < 20} onClick={() => handleReportAccommodationFulfilment(activeOpp)} className="px-3 py-2 bg-indigo-600 text-white text-[10px] font-mono font-bold uppercase disabled:opacity-40">{accommodationFulfilmentBusy === activeOpp.assessmentAccommodationCaseId ? 'Submitting…' : 'Report delivered adjustment'}</button>
+                          <p className="text-[10px] text-slate-600">This is an employer delivery attestation, not independent proof. The candidate must confirm or dispute delivery.</p>
+                        </div>
+                      )}
+                      {!visibilityDenied && activeOpp?.assessmentAccommodationStatus === 'submitted' && (
+                        <span className="px-2 py-1 text-[10px] font-mono font-bold uppercase border border-amber-300 text-amber-800">Accommodation request · action required</span>
+                      )}
+                      {!visibilityDenied && activeOpp && activeOpp.stage === 'assessment_completed' && activeOpp.assessmentStatus !== 'reviewed' && (
+                        <button
+                          onClick={() => handleOpenAssessmentReview({ opportunity: activeOpp, studentName: student.name, institutionName: student.institutionName, role: activeOpp.role || activeRequirement?.role || 'Candidate Assessment' })}
+                          className="px-2.5 py-1 text-xs font-mono font-bold uppercase bg-indigo-600 hover:bg-indigo-700 text-white transition-all cursor-pointer"
+                        >
+                          Review Assessment
+                        </button>
+                      )}
+                      {!visibilityDenied && activeOpp && activeOpp.stage === 'assessment_completed' && activeOpp.assessmentStatus === 'reviewed' && activeOpp.assessmentReviewDecision === 'pass' && (
                         <button
                           onClick={() => advanceCandidateStage(activeOpp.id, 'shortlisted')}
                           className="px-2.5 py-1 text-xs font-mono font-bold uppercase bg-indigo-600 hover:bg-indigo-700 text-white transition-all cursor-pointer"
                         >
                           Shortlist
                         </button>
+                      )}
+                      {!visibilityDenied && activeOpp && activeOpp.stage === 'assessment_completed' && activeOpp.assessmentStatus === 'reviewed' && activeOpp.assessmentReviewDecision === 'fail' && (
+                        <span className="px-2.5 py-1 text-[10px] font-mono font-bold uppercase border border-rose-300 text-rose-700">Assessment not passed</span>
                       )}
 
                       {!visibilityDenied && activeOpp && activeOpp.stage === 'shortlisted' && (
@@ -1013,7 +1219,7 @@ export const EmployerPortal: React.FC = () => {
                             })
                           }
                           className="px-2.5 py-1 text-xs font-mono font-bold uppercase bg-amber-500 hover:bg-amber-600 text-white transition-all cursor-pointer flex items-center space-x-1"
-                          title="Evaluate with standardized technical & culture rubric"
+                          title="Evaluate with role-relevant evidence rubric"
                         >
                           <Star className="w-3 h-3" />
                           <span>Scorecard</span>
@@ -1272,6 +1478,99 @@ export const EmployerPortal: React.FC = () => {
       )}
 
       {/* Structured Interview Evaluation Scorecard Modal */}
+      {assessmentReviewCandidate && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white max-w-xl w-full border border-slate-300 shadow-2xl text-slate-900">
+            <div className="p-5 border-b border-slate-300 flex items-center justify-between">
+              <div>
+                <h3 className="font-black uppercase text-base">Human Assessment Review</h3>
+                <p className="text-[10px] font-mono text-slate-500">{assessmentReviewCandidate.studentName} · {assessmentReviewCandidate.institutionName} · {assessmentReviewCandidate.role}</p>
+              </div>
+              <button type="button" onClick={() => setAssessmentReviewCandidate(null)} className="text-slate-500 hover:text-slate-900">✕</button>
+            </div>
+            <form onSubmit={handleSubmitAssessmentReview} className="p-5 space-y-4">
+              <p className="text-xs text-slate-600">Review the candidate's submitted work against the campaign requirements. The score and decision below are entered by the employer reviewer; the platform does not infer a score from response length.</p>
+              {assessmentSubmission?.rubricSnapshot?.criteria?.length ? (
+                <div className="p-3 border border-slate-200 space-y-3">
+                  <div className="text-[10px] font-mono font-bold uppercase text-slate-500 mb-2">Submission-bound rubric · v{assessmentSubmission.rubricSnapshot.version}</div>
+                  {assessmentSubmission.rubricSnapshot.criteria.map((criterion) => (
+                    <div key={criterion.id} className="border-t border-slate-200 pt-2">
+                      <div className="text-xs font-bold text-slate-800">{criterion.label} · {criterion.weight}%</div>
+                      <div className="mt-1 grid grid-cols-1 gap-1 text-[11px] text-slate-600">
+                        <p><strong>1 — Insufficient:</strong> {criterion.anchors[1]}</p>
+                        <p><strong>2 — Emerging:</strong> {criterion.anchors[2]}</p>
+                        <p><strong>3 — Developing:</strong> {criterion.anchors[3]}</p>
+                        <p><strong>4 — Proficient:</strong> {criterion.anchors[4]}</p>
+                        <p><strong>5 — Strong:</strong> {criterion.anchors[5]}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              {assessmentSubmissionLoading ? (
+                <div className="p-3 border border-slate-200 text-xs font-mono text-slate-500">Loading consent-authorized assessment response…</div>
+              ) : assessmentSubmission ? (
+                <div className="p-3 border border-slate-300 bg-slate-50 space-y-2">
+                  <div className="text-[10px] font-mono uppercase text-slate-500">Template: {assessmentSubmission.rubricSnapshot?.title || assessmentSubmission.templateId} · Rubric v{assessmentSubmission.rubricSnapshot?.version || "legacy"} · Submitted {new Date(assessmentSubmission.submittedAt).toLocaleString()}</div>
+                  <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-xs font-sans text-slate-800">{assessmentSubmission.responseText}</pre>
+                </div>
+              ) : (
+                <div className="p-3 border border-amber-300 bg-amber-50 text-amber-800 text-xs">Assessment response is not available for review yet.</div>
+              )}
+              {assessmentSubmission?.rubricSnapshot?.criteria?.map((criterion) => (
+                <div key={criterion.id} className="border border-slate-200 p-3 space-y-2">
+                  <div className="text-xs font-bold">{criterion.label} · {criterion.weight}%</div>
+                  <label className="block text-xs font-mono font-bold">Criterion rating
+                    <select value={assessmentCriterionScores[criterion.id]?.score || 0} onChange={(event) => setAssessmentCriterionScores((current) => ({ ...current, [criterion.id]: { ...(current[criterion.id] || { evidenceNotes: '' }), score: Number(event.target.value) } }))} className="w-full mt-1 p-2 border border-slate-300 bg-white">
+                      <option value={0}>Select anchored rating</option>
+                      <option value={1}>1 — Insufficient</option>
+                      <option value={2}>2 — Emerging</option>
+                      <option value={3}>3 — Developing</option>
+                      <option value={4}>4 — Proficient</option>
+                      <option value={5}>5 — Strong</option>
+                    </select>
+                  </label>
+                  <label className="block text-xs font-mono font-bold">Evidence for this criterion
+                    <textarea value={assessmentCriterionScores[criterion.id]?.evidenceNotes || ''} onChange={(event) => setAssessmentCriterionScores((current) => ({ ...current, [criterion.id]: { ...(current[criterion.id] || { score: 0 }), evidenceNotes: event.target.value } }))} minLength={10} maxLength={1000} rows={2} placeholder="Describe the specific response evidence supporting this rating..." className="w-full mt-1 p-2 border border-slate-300 bg-white text-xs" />
+                  </label>
+                </div>
+              ))}
+              <label className="block text-xs font-mono font-bold">Decision
+                <select value={assessmentReviewDecision} onChange={(e) => setAssessmentReviewDecision(e.target.value as '' | 'pass' | 'fail')} className="w-full mt-1 p-2 border border-slate-300 bg-white">
+                  <option value="">Select decision</option>
+                  <option value="pass">Pass — eligible for shortlisting</option>
+                  <option value="fail">Fail — do not shortlist</option>
+                </select>
+              </label>
+              <label className="block text-xs font-mono font-bold">Conflict-of-interest declaration
+                <select value={assessmentConflictDeclaration} onChange={(e) => setAssessmentConflictDeclaration(e.target.value as 'unanswered' | 'none' | 'conflict')} className="w-full mt-1 p-2 border border-slate-300 bg-white">
+                  <option value="unanswered">Declare before reviewing</option>
+                  <option value="none">No known conflict of interest</option>
+                  <option value="conflict">I have a conflict — do not assign this review to me</option>
+                </select>
+              </label>
+              <label className="flex items-start gap-2 text-xs text-slate-700">
+                <input type="checkbox" checked={assessmentCalibrationAcknowledged} onChange={(event) => setAssessmentCalibrationAcknowledged(event.target.checked)} className="mt-0.5" />
+                <span>I acknowledge that I have completed reviewer calibration applicable to this rubric version. This is a reviewer attestation; evidence has not been independently verified by the platform.</span>
+              </label>
+              <label className="block text-xs font-mono font-bold">Calibration session reference
+                <input value={assessmentCalibrationSessionId} onChange={(event) => setAssessmentCalibrationSessionId(event.target.value)} minLength={8} maxLength={128} required placeholder="Enter the published calibration session ID" className="w-full mt-1 p-2 border border-slate-300 bg-white text-xs" />
+              </label>
+              <button type="button" onClick={handleAttestCalibrationAttendance} disabled={assessmentCalibrationSessionId.trim().length < 8} className="px-3 py-2 border border-indigo-300 text-indigo-700 text-xs font-mono uppercase">Record my attendance attestation</button>
+              <p className="text-[10px] text-slate-500">This records your own attestation against the published session. It does not independently verify physical or virtual attendance.</p>
+              <label className="block text-xs font-mono font-bold">Review notes
+                <textarea value={assessmentReviewNotes} onChange={(e) => setAssessmentReviewNotes(e.target.value)} minLength={10} maxLength={2000} rows={4} required placeholder="Record evidence-based observations against the assessment criteria..." className="w-full mt-1 p-2 border border-slate-300 bg-white text-xs" />
+              </label>
+              {assessmentReviewError && <div role="alert" className="p-2 border border-red-300 bg-red-50 text-red-700 text-xs">{assessmentReviewError}</div>}
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                <button type="button" onClick={() => setAssessmentReviewCandidate(null)} className="px-3 py-2 border border-slate-300 text-xs font-mono uppercase">Cancel</button>
+                <button type="submit" disabled={!assessmentSubmission?.rubricSnapshot || assessmentSubmissionLoading || !assessmentReviewDecision || assessmentReviewNotes.trim().length < 10 || assessmentConflictDeclaration !== 'none' || !assessmentCalibrationAcknowledged || assessmentCalibrationSessionId.trim().length < 8 || assessmentSubmission.rubricSnapshot.criteria.some((criterion) => (assessmentCriterionScores[criterion.id]?.score || 0) < 1 || (assessmentCriterionScores[criterion.id]?.evidenceNotes || '').trim().length < 10)} className="px-4 py-2 bg-indigo-600 text-white text-xs font-mono font-bold uppercase disabled:opacity-50 disabled:cursor-not-allowed">Save human review</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {activeScorecardCandidate && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white max-w-xl w-full border border-slate-300 shadow-2xl overflow-hidden text-slate-900 animate-fadeIn">
@@ -1384,23 +1683,23 @@ export const EmployerPortal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Criterion 4: Culture & Ethic */}
+              {/* Criterion 4: Role-specific judgment & evidence use */}
               <div className="space-y-1.5 p-3 border border-slate-200 bg-white">
                 <div className="flex justify-between items-center">
-                  <span className="font-bold text-slate-900 uppercase">4. Cultural Alignment & Work Ethic</span>
-                  <span className="text-indigo-600 font-bold">{scorecardRatings.cultureAlignment} / 5</span>
+                  <span className="font-bold text-slate-900 uppercase">4. Role-specific Judgment & Evidence Use</span>
+                  <span className="text-indigo-600 font-bold">{scorecardRatings.roleSpecificJudgment} / 5</span>
                 </div>
                 <p className="text-[10px] text-slate-500 font-sans">
-                  Drive to learn, humility, accountability, and team-oriented collaboration mindset.
+                  Uses role-relevant evidence, explains trade-offs, and applies job-specific standards consistently.
                 </p>
                 <div className="flex gap-1 pt-1">
                   {[1, 2, 3, 4, 5].map((score) => (
                     <button
                       key={score}
                       type="button"
-                      onClick={() => setScorecardRatings(prev => ({ ...prev, cultureAlignment: score }))}
+                      onClick={() => setScorecardRatings(prev => ({ ...prev, roleSpecificJudgment: score }))}
                       className={`flex-1 py-1 text-center font-bold border transition-colors cursor-pointer ${
-                        scorecardRatings.cultureAlignment === score
+                        scorecardRatings.roleSpecificJudgment === score
                           ? 'bg-indigo-600 text-white border-indigo-600'
                           : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                       }`}
@@ -1414,11 +1713,10 @@ export const EmployerPortal: React.FC = () => {
               {/* Recommendation Selector */}
               <div className="space-y-1.5 p-3 border border-slate-200 bg-white">
                 <span className="font-bold text-slate-900 uppercase block mb-1">Final Hiring Recommendation:</span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   {[
                     { id: 'strong_hire', label: 'Strong Hire', color: 'bg-emerald-600 text-white border-emerald-600' },
                     { id: 'hire', label: 'Hire', color: 'bg-indigo-600 text-white border-indigo-600' },
-                    { id: 'borderline', label: 'Borderline', color: 'bg-amber-500 text-white border-amber-500' },
                     { id: 'no_hire', label: 'No Hire', color: 'bg-rose-600 text-white border-rose-600' },
                   ].map((rec) => (
                     <button
@@ -1437,6 +1735,7 @@ export const EmployerPortal: React.FC = () => {
                 </div>
               </div>
 
+              {scorecardError && <div role="alert" className="p-2 border border-red-300 bg-red-50 text-red-700 text-xs">{scorecardError}</div>}
               {/* Interviewer Notes */}
               <div>
                 <label className="font-bold text-slate-900 uppercase block mb-1">Qualitative Notes & Feedback:</label>

@@ -18,6 +18,8 @@ export const DemandCreatorModal: React.FC<DemandCreatorModalProps> = ({ isOpen, 
     'We need 200 Management Trainees & Financial Analysts (B.Com, BBA, MBA, B.Tech) with operations, financial analysis, and communication skills for Bengaluru & Mumbai at ₹8-12.5 LPA.'
   );
   const [isParsing, setIsParsing] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const [role, setRole] = useState('Management Trainee - Business Operations & Strategy');
   const [vacancies, setVacancies] = useState<number>(200);
@@ -75,42 +77,52 @@ export const DemandCreatorModal: React.FC<DemandCreatorModalProps> = ({ isOpen, 
     'Need 100 Corporate Communications & Brand Trainees (B.A. Journalism, Mass Comm, B.Des) with content strategy and PR skills for Delhi NCR at ₹7-10.5 LPA.',
   ];
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const branchList = branches.split(',').map((b) => b.trim()).filter(Boolean);
-    const skillList = requiredSkills.split(',').map((s) => s.trim()).filter(Boolean);
-    const locList = locations.split(',').map((l) => l.trim()).filter(Boolean);
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      const branchList = branches.split(',').map((b) => b.trim()).filter(Boolean);
+      const skillList = requiredSkills.split(',').map((s) => s.trim()).filter(Boolean);
+      const locList = locations.split(',').map((l) => l.trim()).filter(Boolean);
 
-    const { requirement } = createRequirementAndCampaign({
-      role,
-      vacancies: Number(vacancies),
-      education: ['B.Tech', 'B.E.', 'B.Com', 'BBA', 'B.Sc', 'M.Sc', 'MBA', 'B.A.', 'B.Des'],
-      graduationYears: [2027],
-      branches: branchList.length > 0 ? branchList : ['Commerce & Financial Studies', 'Business Administration'],
-      requiredSkills: skillList.length > 0 ? skillList : ['Operations Management', 'Communication', 'Problem Solving'],
-      experienceLevel: 'Campus Freshers / 0-1 Years',
-      locations: locList.length > 0 ? locList : ['Bengaluru', 'Mumbai'],
-      salaryMinLPA: Number(salaryMinLPA),
-      salaryMaxLPA: Number(salaryMaxLPA),
-      joiningWindow,
-      assessmentRequirements: [
-        'Domain & Analytical Problem Solving Benchmark',
-        'Case Study & Business Scenario Evaluation',
-        'Professional Communication & Leadership Diagnostic',
-      ],
-      selectionProcess: [
-        'Campus Call for Talent to Partner Institutions',
-        'College Eligibility Verification & Student Opt-In',
-        'Domain Skill & Case Evaluation Benchmark',
-        'Panel Interviews & Case Presentation',
-        'Digital Offer Letter & Campus Joining Sync',
-      ],
-      candidateProfileSummary,
-      status: 'active',
-    });
+      const { requirement } = await createRequirementAndCampaign({
+        role,
+        vacancies: Number(vacancies),
+        education: ['B.Tech', 'B.E.', 'B.Com', 'BBA', 'B.Sc', 'M.Sc', 'MBA', 'B.A.', 'B.Des'],
+        graduationYears: [2027],
+        branches: branchList.length > 0 ? branchList : ['Commerce & Financial Studies', 'Business Administration'],
+        requiredSkills: skillList.length > 0 ? skillList : ['Operations Management', 'Communication', 'Problem Solving'],
+        experienceLevel: 'Campus Freshers / 0-1 Years',
+        locations: locList.length > 0 ? locList : ['Bengaluru', 'Mumbai'],
+        salaryMinLPA: Number(salaryMinLPA),
+        salaryMaxLPA: Number(salaryMaxLPA),
+        joiningWindow,
+        assessmentRequirements: [
+          'Domain & Analytical Problem Solving Benchmark',
+          'Case Study & Business Scenario Evaluation',
+          'Professional Communication & Leadership Diagnostic',
+        ],
+        selectionProcess: [
+          'Campus Call for Talent to Partner Institutions',
+          'College Eligibility Verification & Student Opt-In',
+          'Domain Skill & Case Evaluation Benchmark',
+          'Panel Interviews & Case Presentation',
+          'Digital Offer Letter & Campus Joining Sync',
+        ],
+        candidateProfileSummary,
+        status: 'active',
+      });
 
-    onSuccess(requirement);
-    onClose();
+      onSuccess(requirement);
+      onClose();
+    } catch (error) {
+      console.error('Requirement publication failed', error);
+      setSubmitError('The hiring requirement could not be published. Check employer verification and try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -128,6 +140,7 @@ export const DemandCreatorModal: React.FC<DemandCreatorModalProps> = ({ isOpen, 
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-6 max-h-[80vh] overflow-y-auto font-sans">
+          {submitError && <div role="alert" className="p-3 border border-red-300 bg-red-50 text-red-700 text-xs font-mono">{submitError}</div>}
           <div className="bg-white p-4 border border-slate-300 space-y-3">
             <div className="flex items-center justify-between">
               <label htmlFor="ai-demand-prompt-input" className="text-xs font-mono font-bold text-indigo-600 uppercase tracking-wider flex items-center space-x-1.5"><Wand2 className="w-3.5 h-3.5" /><span>AI Job Description Assistant</span></label>
@@ -156,7 +169,7 @@ export const DemandCreatorModal: React.FC<DemandCreatorModalProps> = ({ isOpen, 
 
           <div className="flex items-center justify-end space-x-3 pt-4 border-t border-slate-200">
             <button type="button" onClick={onClose} className="px-4 py-2 text-xs font-mono text-slate-500 hover:text-slate-900 uppercase transition-colors cursor-pointer">Cancel</button>
-            <button type="submit" id="submit-requirement-btn" className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-mono font-black uppercase text-xs tracking-wider transition-all flex items-center space-x-2 cursor-pointer shadow-lg"><span>Publish Demand & Match Colleges</span><ArrowRight className="w-4 h-4" /></button>
+            <button type="submit" id="submit-requirement-btn" disabled={isSubmitting} className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-mono font-black uppercase text-xs tracking-wider transition-all flex items-center space-x-2 cursor-pointer shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"><span>{isSubmitting ? 'Publishing...' : 'Publish Demand & Match Colleges'}</span>{isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}</button>
           </div>
         </form>
       </div>

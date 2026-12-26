@@ -42,3 +42,17 @@ Production policy must define retention periods for candidate profiles, consent 
 Before production launch, the operator must complete jurisdiction-specific legal review covering privacy notice, consent language, candidate/employer terms, data retention/deletion, cross-border transfers, employment and anti-discrimination requirements, and incident/breach notification obligations.
 
 This document is an engineering control baseline, not legal advice.
+
+## Assessment response lifecycle
+
+Assessment responses are candidate-authored personal data. They are stored server-side and may be retrieved only by an authenticated, currently authorized employer for the matching opportunity and current approved campaign consent. Browser clients must not read or write raw assessment-submission documents directly. Consent revocation must block subsequent retrieval; previously authorized reviewers must not retain uncontrolled exports.
+
+The operator must define and publish purpose-specific retention periods for assessment prompts, candidate responses, reviewer notes, scorecards, appeals, and audit evidence before live pilot collection. No retention duration is assumed by this repository. Deletion or anonymization requests must be handled under the approved legal schedule, with only the minimum lawful audit metadata retained. Backups, exports, logs, and downstream processors must be included in the deletion assessment.
+
+## Pending employer access policy
+
+An employer profile in pending or rejected verification state is not authorized to read recruitment requirements or calls through direct Firestore access, even when the document is owned by that employer. Read access is granted only when the authoritative employer profile exists and has current `verificationStatus == verified`. Super-admin access remains governed by the authoritative stored role. This is a server-enforced access boundary, not merely a user-interface restriction.
+
+## Candidate correction and appeal
+
+Candidates must have a published channel to request correction of inaccurate profile/evidence data and to appeal an assessment process or review error. Corrections must preserve provenance and prior review history; appeals must be linked to the original assessment and decision. Where practicable, a reviewer other than the original reviewer handles the appeal. A candidate's appeal must not be represented as a guarantee of a changed hiring outcome.
