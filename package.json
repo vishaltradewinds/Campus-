@@ -11,7 +11,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "tsx --test tests/authToken.test.ts tests/authMiddleware.test.ts tests/matching.test.ts tests/trustedBackend.test.ts tests/commercial.test.ts tests/matchInsights.test.ts tests/safeError.test.ts tests/securityHeaders.test.ts",
-    "test:firestore": "tsx --test tests/firestore.rules.test.ts tests/audit.rules.test.ts tests/commercial.rules.test.ts"
+    "test:firestore": "tsx --test tests/firestore.rules.test.ts tests/audit.rules.test.ts tests/commercial.rules.test.ts tests/trustedBackend.emulator.integration.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
